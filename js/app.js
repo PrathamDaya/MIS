@@ -379,7 +379,7 @@ function mark(c,k){c.ml=c.ml||{};c.ml.s=Object.assign({},c.ml.s,{[k]:iso(TODAY)}
 function mailDlg(id){const c=co(id),m=c.ml||{},D=m.d||{},X=m.s||{},dlg=$("#dlg"),M=ML();dlg.dataset.id=id;
  dlg.innerHTML=`<div class="dh">Mails · ${esc(c.n)}</div><div class="db"><label class="f">To (client)<input id="mt" inputmode="email" value="${esc(c.em||"")}" placeholder="name@example.com; team@example.com"></label><label class="f">CC<input id="mc" value="${esc(M.cc)}"></label><p class="f mut email-hint">Use semicolons between client addresses. The checklist draft will include each address.</p>
  ${Object.entries(KN).map(([k,v])=>`<div class="f" style="display:grid;grid-template-columns:1fr 150px auto;gap:8px;align-items:center"><b>${v}${X[k]?` <span class="tag ok">prepared ${fd(X[k])}</span>`:""}</b><input type="date" data-pd="${k}" value="${D[k]||""}"><button class="btn p" data-mk="${k}">Download .eml draft</button></div>`).join("")}
- <p class="f mut" style="margin:0;font-size:12px">Set dates for the checklist and each follow-up. Create the checklist first, then reminders one by one; reminders stay threaded with the checklist. Use Mail wording to load your complete .eml template and its workbook. EML downloads are editable drafts; use the Classic Outlook script to send messages from Outlook and queue dated messages for 10:00.</p></div><div class="df"><button class="btn" value="t">Mail wording…</button><button class="btn" value="x">Close</button></div>`;
+ <p class="f mut" style="margin:0;font-size:12px">Set dates for the checklist and each follow-up. Create the checklist first, then reminders one by one; reminders stay threaded with the checklist. Use Mail wording to load your complete .eml template and its workbook. EML downloads are editable drafts; use the Classic Outlook script to submit messages from Outlook. Future-dated messages stay in the selected sender’s Outbox until 10:00; after Outlook sends them, check that account’s Sent Items. Keep Classic Outlook open and online. The MIS cannot verify mailbox delivery.</p></div><div class="df"><button class="btn" value="t">Mail wording…</button><button class="btn" value="x">Close</button></div>`;
  dlg.showModal();dlg.onclick=async e=>{const k=e.target.dataset.mk,v=e.target.tagName==="BUTTON"?e.target.value:"";if(k){e.preventDefault();const to=$("#mt").value.trim(),cc=$("#mc").value.trim();if(!to)return toast("Add the client email before creating a draft");if(!window.MISLogic.isValidEmailList(to))return toast("Enter valid client email address(es), separated by semicolons");c.em=to;try{const d=draft(c,k,to,cc);await out(d.name,d.data)}catch(error){console.error("MIS EML download failed",error);return toast("Could not download the .eml file. Allow downloads for this site and try again")}mark(c,k);save();render();return mailDlg(id)}
   if(!v)return;e.preventDefault();if(v==="x")return dlg.close();if(v==="t")return mailSet(id)}}
 function parseEml(raw){
@@ -540,7 +540,7 @@ If selectedAccount Is Nothing Then
 MsgBox "That email address is not an Outlook sending account. Nothing was sent."&vbCrLf&accountList,16
 WScript.Quit
 End If
-answer=MsgBox("This will send " & CStr(${items.length}) & " email(s) from " & senderAddress & " and copy O. P. Jain (opjain@infomerics.com)." & vbCrLf & vbCrLf & "Continue? Future-dated emails will be queued for 10:00 on their selected date. Keep Classic Outlook open and connected.",vbYesNo+vbQuestion+vbDefaultButton2,"Confirm Outlook send")
+answer=MsgBox("This will send " & CStr(${items.length}) & " email(s) from " & senderAddress & " and copy O. P. Jain (opjain@infomerics.com)." & vbCrLf & vbCrLf & "Continue? Future-dated emails will stay in Outlook's Outbox until 10:00 on their selected date. After Outlook sends them, check Sent Items for the selected sender. Keep Classic Outlook open and online.",vbYesNo+vbQuestion+vbDefaultButton2,"Confirm Outlook send")
 If answer<>vbYes Then
 MsgBox "Cancelled. Nothing was sent.",64
 WScript.Quit
@@ -567,9 +567,9 @@ On Error GoTo 0
 `:""}${items.map(i=>ch("T",i.to)+ch("C",i.cc)+ch("S",i.subj)+ch("H",i.html)+"Mk "+(i.k==="m1"&&TPL.att?"True":"False")+","+ymd(i.dt)+"\r\n").join("")}On Error Resume Next
 If fso.FileExists(tmp) Then fso.DeleteFile tmp
 If failed=0 Then
-MsgBox cnt&" email(s) submitted to Outlook from "&senderAddress&". O. P. Jain was included in CC. Future-dated email is queued for 10:00 on its selected date.",64
+MsgBox "Outlook accepted "&cnt&" email(s) from "&senderAddress&"; this confirms submission, not delivery. Future-dated messages stay in Outbox until 10:00 on their selected date. After Outlook sends them, check this account's Sent Items. Keep Classic Outlook online and connected.",64
 Else
-MsgBox cnt&" email(s) submitted; "&failed&" could not be sent. Failed messages were saved as Outlook drafts when possible:"&failList&vbCrLf&vbCrLf&"Check Outlook Drafts and Outbox.",48
+MsgBox cnt&" email(s) submitted; "&failed&" could not be sent. Failed messages were saved as Outlook drafts when possible:"&failList&vbCrLf&vbCrLf&"Check Outlook Drafts and Outbox. If a scheduled message remains in Outbox after its due time, verify Outlook is online and run Send/Receive.",48
 End If
 `.replace(/\r?\n/g,"\r\n")}
 const ymdS=dt=>dt&&dt>iso(TODAY)?[+dt.slice(0,4),+dt.slice(5,7),+dt.slice(8,10)].join(","):"0,0,0";
@@ -580,7 +580,7 @@ function bulkMail(ids){
  dlg.innerHTML='<div class="dh">Mails for '+cs.length+' selected case(s)</div><div class="db"><label class="f">Default CC<input id="bc2" value="'+esc(M.cc)+'"></label>'+
  Object.entries(KN).map(([k,v])=>'<div class="f" style="display:grid;grid-template-columns:1fr 160px;gap:8px;align-items:center"><b>'+v+': date for all selected cases</b><input type="date" id="bd_'+k+'" value="'+((d0&&d0[k])||"")+'"></div>').join("")+
  '<label class="f">Create now<select id="bk2">'+Object.entries(KN).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join("")+'<option value="all" selected>All three mails for each company</option></select></label>'+
- '<p class="f mut" style="margin:0;font-size:12px">'+(nm?'<b style="color:var(--bad)">'+nm+' case(s) have no client email; update them before creating drafts.</b> ':"")+(bad?'<b style="color:var(--bad)">'+bad+' case(s) have invalid client email address(es); update them before creating drafts.</b> ':"")+'Separate multiple client addresses with semicolons; each address is included in the To field. Download .eml ZIP creates editable drafts and does not send. The classic Outlook script selects a sender account once, copies O. P. Jain, and sends after one confirmation. When you create all three mails, blank or same-day reminders are automatically queued 7 and 14 days after the checklist. Later reminder dates you enter are kept. Future-dated messages are queued for 10:00.</p></div>'+
+ '<p class="f mut" style="margin:0;font-size:12px">'+(nm?'<b style="color:var(--bad)">'+nm+' case(s) have no client email; update them before creating drafts.</b> ':"")+(bad?'<b style="color:var(--bad)">'+bad+' case(s) have invalid client email address(es); update them before creating drafts.</b> ':"")+'Separate multiple client addresses with semicolons; each address is included in the To field. Download .eml ZIP creates editable drafts and does not send. The classic Outlook script selects a sender account once, copies O. P. Jain, and submits after one confirmation. Future-dated messages remain in that account’s Outbox until 10:00; after delivery, check that account’s Sent Items. Keep Classic Outlook open and online. The MIS cannot read Outlook delivery status. When you create all three mails, blank or same-day reminders are automatically queued 7 and 14 days after the checklist. Later reminder dates you enter are kept.</p></div>'+
  '<div class="df"><button class="btn" value="t">Mail wording…</button><button class="btn" value="s">Save dates</button><button class="btn" value="v">Classic Outlook script · send after confirmation</button><button class="btn p" value="z">Download .eml ZIP</button><button class="btn" value="x">Close</button></div>';
  dlg.showModal();dlg.onclick=async e=>{
   const v=e.target.tagName==="BUTTON"?e.target.value:"";if(!v)return;e.preventDefault();if(v==="x")return dlg.close();if(v==="t")return mailSet(cs[0].id,true,cs.map(c=>c.id));
@@ -704,6 +704,7 @@ async function historyDlg(id){const c=co(id);if(!c)return;const dlg=$("#dlg");tr
  if(!DB.cfg())return toast("Sign in before transferring cases");
  try{
   await dbEnsure();
+  if(S.xd||XB||XQueued)return toast("Wait until your case changes finish syncing before transferring");
   if(!DB.ownerMode){DB.ownerChecked=false;await dbEnsure()}
   if(!DB.ownerMode)return toast("First run the account-separation SQL setup in Supabase; then refresh and try again");
   const people=await(await dbReq("rpc/mis_list_analysts",{method:"POST",body:"{}"})).json();
