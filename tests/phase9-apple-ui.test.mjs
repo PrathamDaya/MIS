@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertAssetVersionHashes } from "./helpers/asset-versions.mjs";
+import { compactCss, compactSource } from "./helpers/source-text.cjs";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const app = readFileSync(resolve(root, "js/app.js"), "utf8");
-const css = readFileSync(resolve(root, "css/style.css"), "utf8");
+const app = compactSource(readFileSync(resolve(root, "js/app.js"), "utf8"));
+const css = compactCss(readFileSync(resolve(root, "css/style.css"), "utf8"));
 const html = readFileSync(resolve(root, "index.html"), "utf8");
 const favicon = readFileSync(resolve(root, "assets/favicon.svg"), "utf8");
 
@@ -21,7 +23,7 @@ test("Apple-inspired interface uses one responsive system font and aligned icon 
 
 test("tab indicator uses scroll-aware spring motion and respects reduced motion", () => {
   assert.match(app, /a\.left-n\.left\+nav\.scrollLeft/);
-  assert.match(app, /scale\("\+\(oldW\/w\)\+","\+\(oldH\/h\)\+"\)/);
+  assert.match(app, /scale\("\+\(?(?:oldW\/w)\)?\+","\+\(?(?:oldH\/h)\)?\+"\)/);
   assert.match(app, /duration:280,easing:"cubic-bezier\(\.2,1\.25,\.4,1\)"/);
   assert.match(css, /#primary-nav \.nav-indicator\{transform-origin:top left;will-change:transform\}/);
   assert.match(css, /prefers-reduced-motion:reduce\)[\s\S]*?#primary-nav \.nav-indicator/);
@@ -32,7 +34,7 @@ test("account dropdown retains sign-in, sign-out, database and settings actions"
   assert.match(html, /id="profile-status"/);
   for (const id of ["auth-action", "dbs", "settings", "rules", "th"]) assert.match(html, new RegExp(`id="${id}"`));
   assert.match(app, /function updateAuthAction\(\)[\s\S]*?querySelector\("\.menu-label"\)/);
-  assert.match(app, /#auth-action"\)\.onclick=\(\)=>DB\.cfg\(\)\?dbSignOut\(false\):dbDlg\(\)/);
+  assert.match(app, /#auth-action"\)\.onclick=\(\)=>\(?DB\.cfg\(\)\?dbSignOut\(false\):dbDlg\(\)\)?/);
   assert.match(html, /aria-label="More actions"/);
 });
 
@@ -46,8 +48,9 @@ test("phone and laptop layouts preserve navigation, 44px targets, and safe-area 
 });
 
 test("interface cache versions refresh only the visual layer and app code", () => {
-  assert.match(html, /assets\/favicon\.svg\?v=20261107-2/);
-  assert.match(html, /css\/style\.css\?v=20261107-4/);
-  assert.match(html, /js\/app\.js\?v=20261107-2/);
-  assert.match(html, /js\/logic\.js\?v=20261105-1/);
+  assertAssetVersionHashes(root);
+
+
+
+
 });

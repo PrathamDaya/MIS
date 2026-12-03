@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertAssetVersionHashes } from "./helpers/asset-versions.mjs";
+import { compactCss, compactSource } from "./helpers/source-text.cjs";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const app = readFileSync(resolve(root, "js/app.js"), "utf8");
-const css = readFileSync(resolve(root, "css/style.css"), "utf8");
+const app = compactSource(readFileSync(resolve(root, "js/app.js"), "utf8"));
+const css = compactCss(readFileSync(resolve(root, "css/style.css"), "utf8"));
 const html = readFileSync(resolve(root, "index.html"), "utf8");
 
 test("account controls are unique and the quick dock has no duplicate settings actions", () => {
@@ -35,7 +37,8 @@ test("dark totals, consistent type, and long committee action labels remain read
 });
 
 test("visual updates use the refreshed asset version without changing data code", () => {
-  assert.match(html, /css\/style\.css\?v=20261107-4/);
-  assert.match(html, /js\/app\.js\?v=20261202-5/);
-  assert.match(html, /js\/logic\.js\?v=20261124-2/);
+  assertAssetVersionHashes(root);
+
+
+
 });

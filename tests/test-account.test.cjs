@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const { resolve } = require("node:path");
 const logic = require("../js/logic.js");
+const { compactSource } = require("./helpers/source-text.cjs");
 const account = require("./fixtures/test-account.cjs");
 
 const TODAY = account.asOf;
@@ -86,7 +87,7 @@ test("bulk reminders repair same-day dates but preserve later manual choices", (
 });
 
 test("the app uses the shared deadline boundary and blocks future timer starts", () => {
-  const app = readFileSync(resolve(__dirname, "../js/app.js"), "utf8");
+  const app = compactSource(readFileSync(resolve(__dirname, "../js/app.js"), "utf8"));
   assert.match(app, /const pend=c=>M\.isDeadlinePending\(c,iso\(NOW\(\)\)\)/);
   assert.match(app, /if\(d>iso\(NOW\(\)\)\)return toast\("Committee has not been held yet/);
   assert.match(app, /M\.staggerMailDates\(c\.ml\.d\|\|\{\},iso\(TODAY\)\)/);

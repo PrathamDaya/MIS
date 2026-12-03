@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertAssetVersionHashes } from "./helpers/asset-versions.mjs";
+import { compactCss, compactSource } from "./helpers/source-text.cjs";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const app = readFileSync(resolve(root, "js/app.js"), "utf8");
-const css = readFileSync(resolve(root, "css/style.css"), "utf8");
+const app = compactSource(readFileSync(resolve(root, "js/app.js"), "utf8"));
+const css = compactCss(readFileSync(resolve(root, "css/style.css"), "utf8"));
 const html = readFileSync(resolve(root, "index.html"), "utf8");
 
 test("Find a case focuses the live search without rerendering the current route", () => {
@@ -35,6 +37,7 @@ test("login shows progress immediately and cold loads state in one response afte
 });
 
 test("asset versions refresh the fixed table and search handler", () => {
-  assert.match(html, /css\/style\.css\?v=20261107-4/);
-  assert.match(html, /js\/app\.js\?v=20261107-2/);
+  assertAssetVersionHashes(root);
+
+
 });

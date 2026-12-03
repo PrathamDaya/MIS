@@ -2,6 +2,8 @@
 
 A static site for the Pratham MIS Tracker. It runs directly from GitHub Pages and has no build step. GitHub Pages should publish the `main` branch from the repository root.
 
+Before committing CSS, JavaScript, or favicon changes, run: node scripts/stamp-assets.mjs.
+
 ## Supabase setup
 
 Case data is stored in Supabase. Sign in with an existing Supabase Auth account; public sign-ups stay disabled. Before using the updated site, run the additive SQL migration in `supabase/migrations/20261103121739_secure_allowed_users_and_audit_log.sql` using the steps in `supabase/SECURITY_CHECKLIST.md`.

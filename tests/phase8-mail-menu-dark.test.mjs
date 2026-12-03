@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertAssetVersionHashes } from "./helpers/asset-versions.mjs";
+import { compactCss, compactSource } from "./helpers/source-text.cjs";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const app = readFileSync(resolve(root, "js/app.js"), "utf8");
-const css = readFileSync(resolve(root, "css/style.css"), "utf8");
+const app = compactSource(readFileSync(resolve(root, "js/app.js"), "utf8"));
+const css = compactCss(readFileSync(resolve(root, "css/style.css"), "utf8"));
 const html = readFileSync(resolve(root, "index.html"), "utf8");
 const darkBlock = css.match(/^:root\[data-theme=dark\]\{([^}]+)\}/m)?.[1] ?? "";
 const darkVars = Object.fromEntries([...darkBlock.matchAll(/--([\w-]+):([^;]+);/g)].map(([, key, value]) => [key, value.trim()]));
@@ -46,7 +48,8 @@ test("dark mode preserves readable KPI, header and sign-in button text", () => {
 });
 
 test("asset cache versions include the email helpers and dark-mode fixes", () => {
-  assert.match(html, /css\/style\.css\?v=20261107-4/);
-  assert.match(html, /js\/logic\.js\?v=20261105-1/);
-  assert.match(html, /js\/app\.js\?v=20261107-2/);
+  assertAssetVersionHashes(root);
+
+
+
 });
