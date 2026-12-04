@@ -31,7 +31,8 @@ test("tab indicator uses scroll-aware spring motion and respects reduced motion"
 
 test("account dropdown retains sign-in, sign-out, database and settings actions", () => {
   assert.match(html, /class="profile-card"/);
-  assert.match(html, /id="profile-status"/);
+  assert.doesNotMatch(html, /id="profile-status"/);
+  assert.match(html, /id="sync-status"/);
   for (const id of ["auth-action", "dbs", "settings", "rules", "th"]) assert.match(html, new RegExp(`id="${id}"`));
   assert.match(app, /function updateAuthAction\(\)[\s\S]*?querySelector\("\.menu-label"\)/);
   assert.match(app, /#auth-action"\)\.onclick=\(\)=>\(?DB\.cfg\(\)\?dbSignOut\(false\):dbDlg\(\)\)?/);

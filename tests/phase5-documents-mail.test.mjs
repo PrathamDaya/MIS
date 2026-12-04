@@ -15,7 +15,7 @@ test("Word preflight joins split runs and blocks templates with unmapped placeho
   assert.match(app, /getElementsByTagName\("w:t"\)\]\[?[^;]*\.join\(""/);
   assert.match(app, /Template placeholders need fields/);
   assert.match(app, /Could not validate the Word template/);
-  assert.ok(app.indexOf("const unmatched=selected.flatMap") < app.indexOf("const z=new PizZip();let count=0"));
+  assert.ok(app.indexOf("const unmatched=selected.flatMap") < app.indexOf("const z=new window.PizZip();let count=0"));
 });
 
 test("EML drafts are the default and reminders carry reply-thread headers", () => {

@@ -1,16 +1,5 @@
 const $ = (s) => document.querySelector(s),
-  esc = (s) =>
-    String(s ?? "").replace(
-      /[&<>"']/g,
-      (c) =>
-        ({
-          "&": "&amp;",
-          "<": "&lt;",
-          ">": "&gt;",
-          '"': "&quot;",
-          "'": "&#39;",
-        })[c],
-    );
+  esc = window.MISUI.escapeHTML;
 const UI_ICONS = {
   external:
     '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/>',
@@ -28,7 +17,153 @@ const UI_ICONS = {
 };
 const uiIcon = (name) =>
   `<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${UI_ICONS[name] || ""}</svg>`;
+function askConfirm(message, options = {}) {
+  const dlg = $("#confirm-dialog"),
+    title = $("#confirm-title"),
+    copy = $("#confirm-message"),
+    groupsHost = $("#conflict-groups"),
+    cancel = $("#confirm-cancel"),
+    accept = $("#confirm-accept");
+  if (!dlg || dlg.open) return Promise.resolve(false);
+  title.textContent = options.title || "Confirm action";
+  copy.textContent = message || "";
+  groupsHost.replaceChildren();
+  cancel.textContent = options.cancelLabel || "Cancel";
+  accept.textContent = options.acceptLabel || "Continue";
+  if (options.conflicts) {
+    copy.hidden = true;
+    const grouped = new Map();
+    options.conflicts.forEach((item) => {
+      const id = item.id == null ? "__settings" : String(item.id),
+        entry = grouped.get(id) || { id, name: id === "__settings" ? "MIS settings" : item.name, fields: [] };
+      entry.fields.push(item.field);
+      grouped.set(id, entry);
+    });
+    grouped.forEach((entry, index) => {
+      const section = document.createElement("section"),
+        heading = document.createElement("h3"),
+        fields = document.createElement("p"),
+        choices = document.createElement("fieldset"),
+        legend = document.createElement("legend"),
+        groupName = `conflict-${index}`;
+      section.className = "conflict-group";
+      choices.dataset.groupId = entry.id;
+      heading.textContent = entry.name;
+      fields.textContent = `Changed fields: ${[...new Set(entry.fields)].join(", ")}`;
+      legend.textContent = "Choose which version to keep";
+      choices.append(legend);
+      [["local", "Keep mine"], ["remote", "Use database version"]].forEach(([value, label], i) => {
+        const control = document.createElement("input"),
+          text = document.createElement("span"),
+          line = document.createElement("label");
+        control.type = "radio";
+        control.name = groupName;
+        control.value = value;
+        control.checked = i === 0;
+        text.textContent = label;
+        line.append(control, text);
+        choices.append(line);
+      });
+      section.append(heading, fields, choices);
+      groupsHost.append(section);
+    });
+    accept.textContent = options.acceptLabel || "Merge changes";
+  } else copy.hidden = false;
+  return new Promise((resolve) => {
+    const finish = (value) => {
+      dlg.removeEventListener("close", onClose);
+      cancel.removeEventListener("click", onCancel);
+      accept.removeEventListener("click", onAccept);
+      copy.hidden = false;
+      resolve(value);
+    };
+    const onClose = () =>
+      finish(options.conflicts ? dlg._confirmResult || false : dlg.returnValue === "accept");
+    const onCancel = () => dlg.close("cancel");
+    const onAccept = () => {
+      dlg._confirmResult = options.conflicts
+        ? Object.fromEntries(
+            [...groupsHost.querySelectorAll("fieldset")].map((fieldset) => [
+              fieldset.dataset.groupId,
+              fieldset.querySelector('input[type="radio"]:checked')?.value || "local",
+            ]),
+          )
+        : true;
+      dlg.close("accept");
+    };
+    dlg.addEventListener("close", onClose, { once: true });
+    cancel.addEventListener("click", onCancel, { once: true });
+    accept.addEventListener("click", onAccept, { once: true });
+    dlg._confirmResult = null;
+    dlg.returnValue = "";
+    dlg.showModal();
+    (options.conflicts ? cancel : accept).focus();
+  });
+}
 const M = window.MISLogic;
+const templateRefs = () => ({
+  documents: S.docTemplates || null,
+  html: (S.mail && S.mail.html) || "",
+  signature: (S.mail && S.mail.signature) || "",
+  attachment: (S.mail && S.mail.att) || null,
+});
+const sameTemplateRefs = (left, right) =>
+  !!left &&
+  !!right &&
+  left.documents === right.documents &&
+  left.html === right.html &&
+  left.signature === right.signature &&
+  left.attachment === right.attachment;
+function markTemplateAssetsDirty() {
+  if (
+    DB.templatesReady &&
+    DB.templateRefs &&
+    !sameTemplateRefs(DB.templateRefs, templateRefs())
+  )
+    DB.templatesDirty = true;
+}
+let zipLoadPromise = null;
+function loadPizZip() {
+  if (window.PizZip) return Promise.resolve(window.PizZip);
+  if (!zipLoadPromise)
+    zipLoadPromise = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = new URL("js/vendor/pizzip.min.js", document.baseURI).href;
+      script.async = true;
+      script.onload = () =>
+        window.PizZip
+          ? resolve(window.PizZip)
+          : reject(new Error("Document support did not load"));
+      script.onerror = () => reject(new Error("Document support did not load"));
+      document.head.appendChild(script);
+    }).catch((error) => {
+      zipLoadPromise = null;
+      throw error;
+    });
+  return zipLoadPromise;
+}
+async function preparePizZip(button) {
+  if (window.PizZip) return window.PizZip;
+  const label = button && button.textContent,
+    status = $("#zip-status");
+  if (button) {
+    button.disabled = true;
+    button.textContent = "Preparing…";
+  }
+  if (status) status.textContent = "Preparing…";
+  try {
+    return await loadPizZip();
+  } catch (error) {
+    toast("Could not prepare document support. Retry after reloading the page.");
+    throw error;
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.textContent = label;
+    }
+    if (status) status.textContent = "";
+  }
+}
 const searchText = (v) =>
   String(v ?? "")
     .toLowerCase()
@@ -190,7 +325,12 @@ async function cacheWrite() {
       const tx = db.transaction("snapshots", "readwrite");
       tx.objectStore("snapshots").put({
         uid: DB.uid,
-        data: DB.base || dbState(),
+        data: MISDBTemplates.stripPayload(DB.base || dbState()),
+        templates: {
+          docTemplates: S.docTemplates || {},
+          mail: { html: (S.mail && S.mail.html) || "", signature: (S.mail && S.mail.signature) || "", att: (S.mail && S.mail.att) || null },
+        },
+        templatesDirty: !!DB.templatesDirty,
         version: DB.ver,
         savedAt: Date.now(),
       });
@@ -233,6 +373,7 @@ function deleteMISCache() {
   } catch (e) {}
 }
 const save = () => {
+  markTemplateAssetsDirty();
   caseDataVersion++;
   xPushSoon();
 };
@@ -552,7 +693,7 @@ function mis() {
      .map((c) => {
        const [t, k] = stat(c),
          inb = S.bk.some((b) => b.id === c.id);
-       return `<tr class="r" data-id="${c.id}"><td><input type="checkbox" data-b="${c.id}" ${inb ? "checked" : ""} title="Add to committee basket" aria-label="Add ${esc(c.n)} to committee basket"></td><td data-e="${c.id}">${esc(c.n)} <a href="${ilink(c.n)}" target="_blank" rel="noopener" class="tag ac" style="text-decoration:none" aria-label="Open ${esc(c.n)} on Infomerics website">${uiIcon("external")}</a> <button class="btn case-history" data-history="${c.id}" type="button" title="Open case history">${uiIcon("history")}<span>History</span></button>${c.ncd ? ' <span class="tag ac">NCD</span>' : ""}${c.nt ? ` <span class="case-note" title="${esc(c.nt)}" aria-label="Has notes">${uiIcon("note")}</span>` : ""}<div class="mut" style="font-weight:400;font-size:12px">${esc(c.gh)}</div></td><td class="num">${c.a ?? "–"}</td><td>${esc(c.an)}</td><td>${fd(c.lp)}</td><td><span class="tag ${k}">${t}</span></td><td class="rt">${esc(c.lt.replace("; ISSUER NOT COOPERATING", "") || "–")}</td><td class="rt">${esc(c.st.replace("; ISSUER NOT COOPERATING", "") || "–")}</td><td>${fd(M.committeeDateForDisplay(c))}</td><td style="white-space:nowrap"><button class="btn" data-mail="${c.id}" style="padding:3px 8px" aria-label="Open checklist / reminder mail for ${esc(c.n)}" title="Checklist / reminder mail">${uiIcon("mail")}</button> ${mst(c)}</td></tr>`;
+       return `<tr class="r" data-id="${esc(c.id)}"><td><input type="checkbox" data-b="${esc(c.id)}" ${inb ? "checked" : ""} title="Add to committee basket" aria-label="Add ${esc(c.n)} to committee basket"></td><td data-e="${esc(c.id)}">${esc(c.n)} <a href="${ilink(c.n)}" target="_blank" rel="noopener" class="tag ac" style="text-decoration:none" aria-label="Open ${esc(c.n)} on Infomerics website">${uiIcon("external")}</a> <button class="btn case-history" data-history="${esc(c.id)}" type="button" title="Open case history">${uiIcon("history")}<span>History</span></button>${c.ncd ? ' <span class="tag ac">NCD</span>' : ""}${c.nt ? ` <span class="case-note" title="${esc(c.nt)}" aria-label="Has notes">${uiIcon("note")}</span>` : ""}<div class="mut" style="font-weight:400;font-size:12px">${esc(c.gh)}</div></td><td class="num">${esc(c.a ?? "–")}</td><td>${esc(c.an)}</td><td>${fd(c.lp)}</td><td><span class="tag ${k}">${t}</span></td><td class="rt">${esc(c.lt.replace("; ISSUER NOT COOPERATING", "") || "–")}</td><td class="rt">${esc(c.st.replace("; ISSUER NOT COOPERATING", "") || "–")}</td><td>${fd(M.committeeDateForDisplay(c))}</td><td style="white-space:nowrap"><button class="btn" data-mail="${esc(c.id)}" style="padding:3px 8px" aria-label="Open checklist / reminder mail for ${esc(c.n)}" title="Checklist / reminder mail">${uiIcon("mail")}</button> ${mst(c)}</td></tr>`;
      })
      .join("") ||
    `<tr><td colspan="11" class="empty">No cases match these filters.</td></tr>`
@@ -564,7 +705,7 @@ function mis() {
          inb = S.bk.some((b) => b.id === c.id),
          lt = c.lt.replace("; ISSUER NOT COOPERATING", "") || "–",
          st = c.st.replace("; ISSUER NOT COOPERATING", "") || "–";
-       return `<article class="mobile-case" data-id="${c.id}"><div class="mobile-case-flags"><label><input type="checkbox" data-b="${c.id}" ${inb ? "checked" : ""} aria-label="Add ${esc(c.n)} to committee basket"> Committee</label></div><div class="mobile-company-row"><button type="button" class="mobile-company-name" data-e="${c.id}">${esc(c.n)}</button><a href="${ilink(c.n)}" target="_blank" rel="noopener noreferrer" class="mobile-company-link" aria-label="Open ${esc(c.n)} on Infomerics">${uiIcon("external")}</a> <button class="btn case-history" data-history="${c.id}" type="button" title="Open case history">${uiIcon("history")}<span>History</span></button>${c.ncd ? '<span class="tag ac">NCD</span>' : ""}${c.nt ? `<span class="case-note" title="${esc(c.nt)}" aria-label="Has notes">${uiIcon("note")}</span>` : ""}</div><div class="mobile-case-subtitle">${esc(c.gh || "")}</div><div class="mobile-case-summary"><div><span>Analyst</span><b>${esc(c.an || "–")}</b></div><div><span>Exposure</span><b>${c.a == null ? "–" : esc(c.a) + " Cr"}</b></div><div><span>Last PR</span><b>${fd(c.lp) || "–"}</b></div></div><div class="mobile-rating-row"><span class="tag ${k}">${esc(t)}</span><span class="tag nu">LT ${esc(lt)}</span><span class="tag nu">ST ${esc(st)}</span>${mst(c)}</div><details class="mobile-case-details"><summary>More case details</summary><dl><div><dt>Committee</dt><dd>${fd(M.committeeDateForDisplay(c)) || "–"}</dd></div><div><dt>Follow-up</dt><dd>${fd(c.fu) || "–"}</dd></div><div><dt>Group head</dt><dd>${esc(c.gh || "–")}</dd></div></dl></details><div class="mobile-case-actions"><button class="btn case-history" data-history="${c.id}" type="button">${uiIcon("history")}<span>History</span></button><button class="btn" data-mail="${c.id}" type="button" aria-label="Open mail checklist for ${esc(c.n)}">${uiIcon("mail")}<span>Mail</span></button></div></article>`;
+       return `<article class="mobile-case" data-id="${esc(c.id)}"><div class="mobile-case-flags"><label><input type="checkbox" data-b="${esc(c.id)}" ${inb ? "checked" : ""} aria-label="Add ${esc(c.n)} to committee basket"> Committee</label></div><div class="mobile-company-row"><button type="button" class="mobile-company-name" data-e="${esc(c.id)}">${esc(c.n)}</button><a href="${ilink(c.n)}" target="_blank" rel="noopener noreferrer" class="mobile-company-link" aria-label="Open ${esc(c.n)} on Infomerics">${uiIcon("external")}</a> <button class="btn case-history" data-history="${esc(c.id)}" type="button" title="Open case history">${uiIcon("history")}<span>History</span></button>${c.ncd ? '<span class="tag ac">NCD</span>' : ""}${c.nt ? `<span class="case-note" title="${esc(c.nt)}" aria-label="Has notes">${uiIcon("note")}</span>` : ""}</div><div class="mobile-case-subtitle">${esc(c.gh || "")}</div><div class="mobile-case-summary"><div><span>Analyst</span><b>${esc(c.an || "–")}</b></div><div><span>Exposure</span><b>${c.a == null ? "–" : esc(c.a) + " Cr"}</b></div><div><span>Last PR</span><b>${fd(c.lp) || "–"}</b></div></div><div class="mobile-rating-row"><span class="tag ${k}">${esc(t)}</span><span class="tag nu">LT ${esc(lt)}</span><span class="tag nu">ST ${esc(st)}</span>${mst(c)}</div><details class="mobile-case-details"><summary>More case details</summary><dl><div><dt>Committee</dt><dd>${fd(M.committeeDateForDisplay(c)) || "–"}</dd></div><div><dt>Follow-up</dt><dd>${fd(c.fu) || "–"}</dd></div><div><dt>Group head</dt><dd>${esc(c.gh || "–")}</dd></div></dl></details><div class="mobile-case-actions"><button class="btn case-history" data-history="${esc(c.id)}" type="button">${uiIcon("history")}<span>History</span></button><button class="btn" data-mail="${esc(c.id)}" type="button" aria-label="Open mail checklist for ${esc(c.n)}">${uiIcon("mail")}<span>Mail</span></button></div></article>`;
      })
      .join("") || `<p class="mobile-empty">No cases match these filters.</p>`
  }</div>
@@ -581,11 +722,11 @@ function cmt() {
         M.viewMembership({ ...x.c, inCommittee: true }).includes("Committee"),
     );
   const opt = (arr, v) =>
-    `<option value="">Auto (rule)</option><option value="-" ${v === "-" ? "selected" : ""}>None</option>${arr.map((g) => `<option ${v === g ? "selected" : ""}>${g}</option>`)}`;
+    `<option value="">Auto (rule)</option><option value="-" ${v === "-" ? "selected" : ""}>None</option>${arr.map((g) => `<option value="${esc(g)}" ${v === g ? "selected" : ""}>${esc(g)}</option>`)}`;
   return `<div class="panel"><h2>Generate documents for ${items.length} selected case${items.length === 1 ? "" : "s"}</h2><div class="gen">
  <button class="btn p" id="genbundle" ${items.length ? "" : "disabled"}>Generate selected documents…</button>
  <button class="btn" id="cp" ${items.length ? "" : "disabled"}>Copy committee brief</button><button class="btn" id="csv" ${items.length ? "" : "disabled"}>Export as check sheet (.csv)</button><button class="btn" id="mdone" ${items.some((x) => !prDone(x.c)) ? "" : "disabled"}>Record PR date…</button><button class="btn" id="rt">Update Word templates…</button><button class="btn" id="prt">Print / save as PDF</button><button class="btn p" id="bmail" ${items.length ? "" : "disabled"}>${uiIcon("mail")}<span>Mails for these cases…</span></button><button class="btn p" id="held" ${items.length ? "" : "disabled"}>Committee held: start timers…</button></div>
- <div class="bar" style="margin:12px 0 0"><label><b>Committee date</b> <input type="date" data-cd value="${S.lcd || ""}"></label><span class="mut">applies to all ${items.length} case(s) below</span></div><p class="mut" style="margin:10px 0 0;font-size:12px">Select one or more document types above. The ZIP contains Company / INC _ MMMYY, with Rating Note in Rating Pack, Rating Letter and Press Release in Post Rating Process, and an empty Rating Process folder.
+ <div class="bar" style="margin:12px 0 0"><label><b>Committee date</b> <input type="date" data-cd value="${esc(M.toISO(S.lcd) || "")}"></label><span class="mut">applies to all ${items.length} case(s) below</span></div><p class="mut" style="margin:10px 0 0;font-size:12px">Select one or more document types above. The ZIP contains Company / INC _ MMMYY, with Rating Note in Rating Pack, Rating Letter and Press Release in Post Rating Process, and an empty Rating Process folder.
  <label style="margin-left:8px"><input type="checkbox" id="inc" ${S.inc ? "checked" : ""}> Add “ISSUER NOT COOPERATING”</label></p></div>
  <div class="cases">${
    items
@@ -596,9 +737,9 @@ function cmt() {
          as = action(c.st, cs, "st"),
          kc = (x) =>
            x === "Downgraded" ? "bad" : x === "Upgraded" ? "ok" : "nu";
-       return `<div class="case"><div><h3>${esc(c.n)} <a href="${ilink(c.n)}" target="_blank" rel="noopener" class="tag ac" style="text-decoration:none" aria-label="Open ${esc(c.n)} on Infomerics website">${uiIcon("external")}</a></h3><div class="mut">₹ ${c.a ?? "–"} Cr · ${esc(c.an)} · Last PR ${fd(c.lp)} · <b>Committee ${fd(M.committeeDateForDisplay(c))}</b></div></div>
+       return `<div class="case"><div><h3>${esc(c.n)} <a href="${ilink(c.n)}" target="_blank" rel="noopener" class="tag ac" style="text-decoration:none" aria-label="Open ${esc(c.n)} on Infomerics website">${uiIcon("external")}</a></h3><div class="mut">₹ ${esc(c.a ?? "–")} Cr · ${esc(c.an)} · Last PR ${fd(c.lp)} · <b>Committee ${fd(M.committeeDateForDisplay(c))}</b></div></div>
  <div class="pair"><span class="mut">LT</span><span class="rt">${esc(c.lt || "–")} → <b>${esc(cl || "–")}</b> ${al ? `<span class="tag ${kc(al)}">${al}</span>` : ""}</span><span class="mut">ST</span><span class="rt">${esc(c.st || "–")} → <b>${esc(cs || "–")}</b> ${as ? `<span class="tag ${kc(as)}">${as}</span>` : ""}</span></div>
- <div style="display:grid;gap:6px"><select data-o="lt" data-id="${c.id}" title="Decide current LT">${opt(LTS, b.lt)}</select><select data-o="st" data-id="${c.id}" title="Decide current ST">${opt(STS, b.st)}</select><button class="btn d" data-rm="${c.id}">Remove</button></div>
+ <div style="display:grid;gap:6px"><select data-o="lt" data-id="${esc(c.id)}" title="Decide current LT">${opt(LTS, b.lt)}</select><select data-o="st" data-id="${esc(c.id)}" title="Decide current ST">${opt(STS, b.st)}</select><button class="btn d" data-rm="${esc(c.id)}">Remove</button></div>
  <div class="say"><b>Say in committee:</b> ${esc(say(c, cl, cs, al, as))}</div></div>`;
      })
      .join("") ||
@@ -615,7 +756,7 @@ const say = (c, cl, cs, al, as) => {
     p.push(
       `ST: ${c.st ? c.st.split(";")[0] : "new"} → ${cs ? cs.split(";")[0] : "none"} (${as || "n/a"})`,
     );
-  return `${c.n}, ₹${c.a ?? "–"} Cr. ${p.join("; ")}.`;
+  return `${c.n}, ₹${esc(c.a ?? "–")} Cr. ${p.join("; ")}.`;
 };
 const co = (id) => S.co.find((c) => c.id === id);
 const ttl = () => {
@@ -688,13 +829,13 @@ function bar() {
     n = S.bk.length;
   sb.hidden = !n || V === "cmt" || V === "ins";
   if (sb.hidden) return;
-  sb.innerHTML = `<b>${n} selected</b><label>Committee date <input type="date" data-cd value="${S.lcd || ""}"></label><button class="btn" id="bmail2">${uiIcon("mail")}<span>Mails</span></button><button class="btn p review-button" id="gocm" type="button" aria-label="Review selected cases in Committee"><span class="svg-wrapper-1" aria-hidden="true"><span class="svg-wrapper"><svg viewBox="0 0 24 24"><path fill="none" d="M0 0h24v24H0z"></path><path fill="currentColor" d="M1.946 9.315c-.522-.174-.527-.455.01-.634l19.087-6.362c.529-.176.832.12.684.638l-5.454 19.086c-.15.529-.455.547-.679.045L12 14l6-8-8 6-8.054-2.685z"></path></svg></span></span><span>Review in Committee</span></button><button class="btn" id="clr">Clear</button>`;
+  sb.innerHTML = `<b>${n} selected</b><label>Committee date <input type="date" data-cd value="${esc(M.toISO(S.lcd) || "")}"></label><button class="btn" id="bmail2">${uiIcon("mail")}<span>Mails</span></button><button class="btn p review-button" id="gocm" type="button" aria-label="Review selected cases in Committee"><span class="svg-wrapper-1" aria-hidden="true"><span class="svg-wrapper"><svg viewBox="0 0 24 24"><path fill="none" d="M0 0h24v24H0z"></path><path fill="currentColor" d="M1.946 9.315c-.522-.174-.527-.455.01-.634l19.087-6.362c.529-.176.832.12.684.638l-5.454 19.086c-.15.529-.455.547-.679.045L12 14l6-8-8 6-8.054-2.685z"></path></svg></span></span><span>Review in Committee</span></button><button class="btn" id="clr">Clear</button>`;
 }
 function pasteDlg() {
   const dlg = $("#dlg");
   dlg.innerHTML = `<div class="dh">Add cases by pasting names</div><div class="db"><label class="f">One company per line (from your agenda or an Excel column)<textarea id="pl" rows="10"></textarea></label></div><div class="df"><button class="btn" value="x">Cancel</button><button class="btn p" value="ok">Add to basket</button></div>`;
   dlg.showModal();
-  dlg.onclick = (e) => {
+  dlg.onclick = async (e) => {
     const v = e.target.tagName === "BUTTON" ? e.target.value : "";
     if (!v) return;
     e.preventDefault();
@@ -892,7 +1033,7 @@ function render(animate = false) {
   dbadge();
   if (!DB.cfg()) {
     host.innerHTML =
-      '<section class="panel auth-required"><h2>Sign in required</h2><p class="mut">Case data is available after your Supabase account is verified.</p><button class="btn p" id="login-now" type="button">Sign in to Pratham MIS</button></section>';
+      '<section class="panel auth-required"><h2>Sign in required</h2><p class="mut">Sign in to view your cases. Your account only shows its own case list.</p><button class="btn p" id="login-now" type="button">Sign in to Pratham MIS</button></section>';
     $("#add").disabled = true;
     ["#xs", "#imp", "#bk"].forEach((q) => {
       const b = $(q);
@@ -1177,7 +1318,7 @@ const TEMPLATE_FIELDS = new Set([
   "email",
 ]);
 function missingTemplatePlaceholders(b64) {
-  const z = new PizZip(b64Bytes(b64)),
+  const z = new window.PizZip(b64Bytes(b64)),
     missing = new Set();
   z.file(PARTS).forEach((f) => {
     const doc = new DOMParser().parseFromString(f.asText(), "application/xml");
@@ -1215,7 +1356,7 @@ function templateDlg() {
           '" accept=".docx"></label>',
       )
       .join("") +
-    '<p class="f mut" style="margin:0;font-size:12px">Only Word .docx files are accepted. Choosing no file leaves that template unchanged.</p></div><div class="df"><button class="btn" value="x">Cancel</button><button class="btn p" value="ok">Save selected templates</button></div>';
+    '<p id="zip-status" class="f mut" role="status"></p><p class="f mut" style="margin:0;font-size:12px">Only Word .docx files are accepted. Choosing no file leaves that template unchanged.</p></div><div class="df"><button class="btn" value="x">Cancel</button><button class="btn p" value="ok">Save selected templates</button></div>';
   dlg.showModal();
   dlg.onclick = async (e) => {
     const v = e.target.tagName === "BUTTON" ? e.target.value : "";
@@ -1224,13 +1365,14 @@ function templateDlg() {
     if (v === "x") return dlg.close();
     const updates = {};
     try {
+        await preparePizZip(dlg.querySelector('button[value="ok"]'));
       for (const [k, n] of docKinds) {
         const f = $("#tpl-" + k).files[0];
         if (!f) continue;
         if (f.size > 10 * 1024 * 1024)
           throw new Error(n + " is over the 10 MB limit");
         const buf = await f.arrayBuffer(),
-          z = new PizZip(buf);
+          z = new window.PizZip(buf);
         if (!z.file("word/document.xml"))
           throw new Error(f.name + " is not a readable Word document");
         updates[k] = bytesB64(buf);
@@ -1271,7 +1413,7 @@ function generateDlg() {
           "</span></label>",
       )
       .join("") +
-    '<p class="f mut" style="margin:0;font-size:12px">Short name, former name, and funding-basis placeholders in the Word templates are omitted automatically. The committee date sets the MMMYY folder name.</p></div><div class="df"><button class="btn" value="x">Cancel</button><button class="btn p" value="ok">Generate ZIP</button></div>';
+    '<p id="zip-status" class="f mut" role="status"></p><p class="f mut" style="margin:0;font-size:12px">Short name, former name, and funding-basis placeholders in the Word templates are omitted automatically. The committee date sets the MMMYY folder name.</p></div><div class="df"><button class="btn" value="x">Cancel</button><button class="btn p" value="ok">Generate ZIP</button></div>';
   dlg.showModal();
   dlg.onclick = async (e) => {
     const v = e.target.tagName === "BUTTON" ? e.target.value : "";
@@ -1285,6 +1427,11 @@ function generateDlg() {
       .map((b) => ({ b: b, c: S.co.find((x) => x.id === b.id) }))
       .filter((x) => x.c);
     if (!cases.length) return toast("Select at least one case first");
+    try {
+      await preparePizZip(dlg.querySelector('button[value="ok"]'));
+    } catch (error) {
+      return;
+    }
     const missing = selected.filter(([k]) => !(S.docTemplates || {})[k]);
     if (missing.length) {
       dlg.close();
@@ -1318,7 +1465,7 @@ function generateDlg() {
       return;
     }
     try {
-      const z = new PizZip();
+      const z = new window.PizZip();
       let count = 0;
       for (const item of cases) {
         const c = item.c,
@@ -1379,7 +1526,7 @@ function generateDlg() {
           const docVals = k === "note" ? vals : { ...vals, "amount words": "" };
           const docLiterals = { ...literals };
           if (k === "note") delete docLiterals["April 07, 2025"];
-          const template = new PizZip(b64Bytes(S.docTemplates[k]));
+          const template = new window.PizZip(b64Bytes(S.docTemplates[k]));
           const noOutlook = needsNoOutlook(cl, cs),
             opts = {
               omitOutlook: (k === "note" || k === "pr") && noOutlook,
@@ -1436,7 +1583,7 @@ const mk = (g, kind, ce, neg, inc) =>
 const gOpt = (arr, v) =>
   `<option value="">— none —</option>${arr
     .concat(v && !arr.includes(v) ? [v] : [])
-    .map((x) => `<option ${x === v ? "selected" : ""}>${x}</option>`)
+    .map((x) => `<option value="${esc(x)}" ${x === v ? "selected" : ""}>${esc(x)}</option>`)
     .join("")}`;
 function rdd(c) {
   const a = gp(c.lt),
@@ -1459,7 +1606,7 @@ function selBox(k, l, cur) {
       ...(cur ? [cur] : []),
     ]),
   ].sort((a, b) => a.localeCompare(b));
-  return `<label>${l}<select name="${k}" data-new="${k}"><option value="">— select —</option>${options.map((x) => `<option ${x === cur ? "selected" : ""}>${esc(x)}</option>`).join("")}<option value="__new">+ Add new…</option></select><input name="${k}2" placeholder="Type new name" hidden></label>`;
+  return `<label>${l}<select name="${k}" data-new="${k}"><option value="">— select —</option>${options.map((x) => `<option value="${esc(x)}" ${x === cur ? "selected" : ""}>${esc(x)}</option>`).join("")}<option value="__new">+ Add new…</option></select><input name="${k}2" placeholder="Type new name" hidden></label>`;
 }
 function settingsDlg() {
   const dlg = $("#dlg"),
@@ -1576,15 +1723,16 @@ function form(c) {
  <div class="f"><button type="button" class="btn" id="prhist">View PR history (${(c.prHistory || []).length})</button><span class="mut" style="font-size:12px;margin-left:8px">Each new PR date is saved as a separate history entry.</span></div>${n ? "" : '<div class="f"><button class="btn" value="transfer">Transfer to analyst…</button><span class="mut" style="font-size:12px;margin-left:8px">Save other edits first.</span></div>'}</div>
  <div class="df">${n ? "" : '<button class="btn d" value="del">Delete</button>'}<button class="btn" value="x">Cancel</button><button class="btn p" value="ok">${n ? "Add" : "Save"}</button></div>`;
   dlg.showModal();
-  dlg.onclick = (e) => {
+  dlg.onclick = async (e) => {
     const v = e.target.tagName === "BUTTON" ? e.target.value : "";
     if (!v) return;
     e.preventDefault();
     if (v === "x") return dlg.close();
     if (v === "transfer") {
       if (
-        confirm(
+        await askConfirm(
           "Transfer the saved case record? Save any edits in this form first; choose Cancel to return.",
+          { title: "Transfer case" },
         )
       ) {
         dlg.close();
@@ -1593,7 +1741,7 @@ function form(c) {
       return;
     }
     if (v === "del") {
-      if (confirm("Delete " + c.n + "?")) {
+      if (await askConfirm("Delete " + c.n + "?", { title: "Delete case", acceptLabel: "Delete" })) {
         (S.dl = S.dl || []).push(key(c.xn || c.n));
         S.co = S.co.filter((x) => x.id !== c.id);
         S.bk = S.bk.filter((b) => b.id !== c.id);
@@ -1680,9 +1828,10 @@ function form(c) {
     if (
       n &&
       S.co.some((x) => canon(x.n) === canon(nm)) &&
-      !confirm(
+      !(await askConfirm(
         "A similar company name already exists. Add “" + nm + "” anyway?",
-      )
+        { title: "Possible duplicate", acceptLabel: "Add anyway" },
+      ))
     )
       return;
     if (n) {
@@ -1792,7 +1941,14 @@ function backup() {
     if (v === "exc") return out("MIS.csv", csv(H, R(S.co)));
     if (v === "exn")
       return out("NCD.csv", csv(H, R(S.co.filter((c) => c.ncd))));
-    if (v === "exx") return out("MIS.xlsx", xlsx(H, R(S.co)));
+    if (v === "exx") {
+      try {
+        await preparePizZip(e.target.closest("button"));
+        return out("MIS.xlsx", xlsx(H, R(S.co)));
+      } catch (error) {
+        return toast("Could not prepare the spreadsheet. Retry after reloading the page.");
+      }
+    }
     if (v === "imp") {
       const f = await pick(".json");
       if (!f) return;
@@ -1868,7 +2024,7 @@ const colIdx = (r) =>
       .toLowerCase()
       .replace(/[^a-z0-9]/g, "");
 function readXlsx(buf) {
-  const z = new PizZip(buf),
+  const z = new window.PizZip(buf),
     rd = (n) => {
       const f = z.file(n);
       return f ? f.asText() : null;
@@ -2138,6 +2294,7 @@ async function impXlsx() {
   if (!f) return;
   let list;
   try {
+    await preparePizZip($("#imp"));
     list = readXlsx(await f.arrayBuffer());
   } catch (e) {
     toast("Couldn’t read that file: " + e.message);
@@ -2237,11 +2394,12 @@ async function impXlsx() {
     const drop = $("#import-delete-missing").checked;
     if (
       drop &&
-      !confirm(
+      !(await askConfirm(
         "Delete " +
           missing.length +
           " case(s) that are missing from this workbook? This change will be recorded in History.",
-      )
+        { title: "Delete missing cases", acceptLabel: "Delete cases" },
+      ))
     )
       return;
     const next = JSON.parse(JSON.stringify(merged));
@@ -2356,7 +2514,7 @@ function ins() {
      .slice(0, 12)
      .map(
        (c) =>
-         `<div class="fu" data-e="${c.id}"><span><b>${esc(c.n)}</b><div class="mut" style="font-size:12px">${esc(c.nt || "")}</div></span><span class="tag warn">${fd(c.fu)}</span></div>`,
+         `<div class="fu" data-e="${esc(c.id)}"><span><b>${esc(c.n)}</b><div class="mut" style="font-size:12px">${esc(c.nt || "")}</div></span><span class="tag warn">${fd(c.fu)}</span></div>`,
      )
      .join("") ||
    '<div class="mut">Nothing due. Set a follow-up date when you edit a company.</div>'
@@ -2385,7 +2543,7 @@ function xlsx(H, R) {
           `<row r="${i + 1}">${r.map((v, j) => cell(v, j, i + 1, i === 0)).join("")}</row>`,
       )
       .join(""),
-    z = new PizZip();
+    z = new window.PizZip();
   z.file(
     "[Content_Types].xml",
     X +
@@ -2706,7 +2864,7 @@ function mailDlg(id) {
  ${Object.entries(KN)
    .map(
      ([k, v]) =>
-       `<div class="f" style="display:grid;grid-template-columns:1fr 150px auto;gap:8px;align-items:center"><b>${v}${X[k] ? ` <span class="tag ok">prepared ${fd(X[k])}</span>` : ""}</b><input type="date" data-pd="${k}" value="${D[k] || ""}"><button class="btn p" data-mk="${k}">Download .eml draft</button></div>`,
+       `<div class="f" style="display:grid;grid-template-columns:1fr 150px auto;gap:8px;align-items:center"><b>${esc(v)}${X[k] ? ` <span class="tag ok">prepared ${fd(X[k])}</span>` : ""}</b><input type="date" data-pd="${k}" value="${esc(M.toISO(D[k]) || "")}"><button class="btn p" data-mk="${k}">Download .eml draft</button></div>`,
    )
    .join("")}
  <p class="f mut" style="margin:0;font-size:12px">Set dates for the checklist and each follow-up. Create the checklist first, then reminders one by one; reminders stay threaded with the checklist. Use Mail wording to load your complete .eml template and its workbook. EML downloads are editable drafts; use the Classic Outlook script to submit messages from Outlook. Future-dated messages stay in the selected sender’s Outbox until 10:00; after Outlook sends them, check that account’s Sent Items. Keep Classic Outlook open and online. The MIS cannot verify mailbox delivery.</p></div><div class="df"><button class="btn" value="t">Mail wording…</button><button class="btn" value="x">Close</button></div>`;
@@ -3182,7 +3340,8 @@ function bulkMail(ids) {
       dr = cs.flatMap((c) => ks.map((x) => draft(c, x, c.em || "", cc)));
     try {
       if (v === "z") {
-        const z = new PizZip();
+        await preparePizZip(e.target.closest("button"));
+        const z = new window.PizZip();
         dr.forEach((d) => z.file(d.name, d.data));
         await out("Mail drafts.zip", z.generate({ type: "uint8array" }));
       } else if (v === "v")
@@ -3225,8 +3384,14 @@ async function zipDue() {
     return toast(
       "Fix invalid client email address(es) for due cases before creating drafts",
     );
-  const before = cloneState(),
-    z = new PizZip();
+  let z;
+  try {
+    await preparePizZip($("#zdue"));
+    z = new window.PizZip();
+  } catch (error) {
+    return toast("Could not prepare the mail archive. Retry after reloading the page.");
+  }
+  const before = cloneState();
   let n = 0,
     nm = 0;
   for (const c of list()) {
@@ -3305,7 +3470,7 @@ async function retrySync() {
   return xPull(true);
 }
 function patchXlsx(buf, cos) {
-  const z = new PizZip(buf),
+  const z = new window.PizZip(buf),
     P = (t) => new DOMParser().parseFromString(t, "application/xml"),
     M = "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
     X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
@@ -3583,12 +3748,14 @@ const DB = {
   lock: null,
   uid: null,
   metaUid: null,
-  ownerMode: false,
-  ownerChecked: false,
+  identityUid: null,
   identityMismatch: false,
   deletedRow: false,
   ready: false,
   loadError: null,
+  templatesReady: false,
+  templatesDirty: false,
+  templateRefs: null,
   source: "ui",
   cfg: () => {
     try {
@@ -3621,7 +3788,7 @@ const dbSaveCfg = (c) => {
     } catch (e) {}
   };
 const dbState = () => {
-  const o = JSON.parse(JSON.stringify(S));
+  const o = MISDBTemplates.stripPayload(S);
   delete o.xd;
   delete o.issues;
   o.co.forEach((c) => {
@@ -3645,7 +3812,7 @@ function updateAuthAction() {
   }
   if (b)
     b.querySelector(".menu-label").textContent = on
-      ? "Database sync status…"
+      ? "Account sync status…"
       : "Sign in…";
   if (profile)
     profile.textContent = on
@@ -3654,7 +3821,7 @@ function updateAuthAction() {
         : "Account connected"
       : "Not signed in";
   if (!on && s) {
-    s.textContent = "Sign in to load cases";
+    s.textContent = "Sign in to view cases";
     s.dataset.state = "offline";
   }
 }
@@ -3672,6 +3839,31 @@ function clearMISCache() {
   } catch (e) {}
 }
 let idleTimer = null;
+const REQUEST_TIMEOUT_MS = 15000;
+async function timedFetch(url, options = {}) {
+  const controller = new AbortController(),
+    timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const response = await fetch(url, { ...options, signal: controller.signal }),
+      body = await response.arrayBuffer();
+    return new Response(body.byteLength ? body : null, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+    });
+  } catch (error) {
+    if (error.name === "AbortError") {
+      const timeout = new Error(
+        "The request timed out after 15 seconds. Check your connection and retry.",
+      );
+      timeout.code = "MIS_TIMEOUT";
+      throw timeout;
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 function resetIdle() {
   clearTimeout(idleTimer);
   if (DB.cfg()) idleTimer = setTimeout(() => dbSignOut(true), 30 * 60 * 1000);
@@ -3682,14 +3874,15 @@ async function dbSignOut(idle = false) {
   if (
     !idle &&
     (S.xd || XB) &&
-    !confirm(
+    !(await askConfirm(
       "Some changes may still be waiting to sync. Sign out and clear this device anyway?",
-    )
+      { title: "Sign out", acceptLabel: "Sign out" },
+    ))
   )
     return;
   if (idle && S.xd) await xPushDb().catch(() => false);
   try {
-    await fetch(c.url + "/auth/v1/logout", {
+    await timedFetch(c.url + "/auth/v1/logout", {
       method: "POST",
       headers: { apikey: c.key, Authorization: "Bearer " + c.at },
     });
@@ -3701,8 +3894,10 @@ async function dbSignOut(idle = false) {
   DB.base = null;
   DB.uid = null;
   DB.metaUid = null;
-  DB.ownerMode = false;
-  DB.ownerChecked = false;
+  DB.identityUid = null;
+  DB.templatesReady = false;
+  DB.templatesDirty = false;
+  DB.templateRefs = null;
   DB.identityMismatch = false;
   DB.deletedRow = false;
   DB.ready = false;
@@ -3727,8 +3922,10 @@ function dbSessionLost() {
   DB.base = null;
   DB.uid = null;
   DB.metaUid = null;
-  DB.ownerMode = false;
-  DB.ownerChecked = false;
+  DB.identityUid = null;
+  DB.templatesReady = false;
+  DB.templatesDirty = false;
+  DB.templateRefs = null;
   DB.identityMismatch = false;
   DB.deletedRow = true;
   if (XH && XH.db) XH = null;
@@ -3740,7 +3937,7 @@ function dbSessionLost() {
   toast("Your session expired. Sign in again to continue.");
 }
 async function dbWho(c) {
-  const r = await fetch(c.url + "/auth/v1/user", {
+  const r = await timedFetch(c.url + "/auth/v1/user", {
     cache: "no-store",
     headers: { apikey: c.key, Authorization: "Bearer " + c.at },
   });
@@ -3756,7 +3953,7 @@ async function dbWho(c) {
   return c;
 }
 async function dbAuth(c, grant, body) {
-  const r = await fetch(c.url + "/auth/v1/token?grant_type=" + grant, {
+  const r = await timedFetch(c.url + "/auth/v1/token?grant_type=" + grant, {
     method: "POST",
     headers: { apikey: c.key, "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -3799,7 +3996,7 @@ async function dbTok() {
 }
 async function dbReq(path, o) {
   const c = await dbTok();
-  const r = await fetch(c.url + "/rest/v1/" + path, {
+  const r = await timedFetch(c.url + "/rest/v1/" + path, {
     cache: "no-store",
     ...o,
     headers: {
@@ -3822,11 +4019,66 @@ async function dbReq(path, o) {
   }
   return r;
 }
+const templateStorage = window.MISDBTemplates.create({
+  getAuth: async () => {
+    const c = await dbTok();
+    return { url: c.url, key: c.key, accessToken: c.at };
+  },
+  timeoutMs: REQUEST_TIMEOUT_MS,
+});
+const currentTemplateAssets = () => ({
+  docTemplates: S.docTemplates || {},
+  mail: {
+    html: (S.mail && S.mail.html) || "",
+    signature: (S.mail && S.mail.signature) || "",
+    att: (S.mail && S.mail.att) || null,
+  },
+});
+function applyTemplateAssets(assets) {
+  S.docTemplates = assets.docTemplates || {};
+  S.mail = Object.assign({}, S.mail || {}, {
+    html: (assets.mail && assets.mail.html) || "",
+    signature: (assets.mail && assets.mail.signature) || "",
+    att: (assets.mail && assets.mail.att) || null,
+  });
+  S.templateRef = assets.generation || S.templateRef || "";
+  loadMailSettings();
+}
+async function syncTemplateAssets() {
+  if (!DB.uid) throw new Error("Sign in again to load your templates");
+  const previousRef = S.templateRef || "";
+  if (!DB.templatesReady) {
+    const remote = DB.templatesDirty ? null : await templateStorage.load(DB.uid);
+    if (remote) applyTemplateAssets(remote);
+    else {
+      const manifest = await templateStorage.save(
+        DB.uid,
+        currentTemplateAssets(),
+      );
+      S.templateRef = manifest.generation;
+    }
+    DB.templatesReady = true;
+    DB.templatesDirty = false;
+    DB.templateRefs = templateRefs();
+  } else if (
+    DB.templatesDirty ||
+    !sameTemplateRefs(DB.templateRefs, templateRefs())
+  ) {
+    const manifest = await templateStorage.save(
+      DB.uid,
+      currentTemplateAssets(),
+    );
+    S.templateRef = manifest.generation;
+    DB.templatesDirty = false;
+    DB.templateRefs = templateRefs();
+  }
+  return previousRef !== (S.templateRef || "");
+}
 async function dbEnsure() {
   let c = await dbTok();
   if (!c.uid) c = await dbWho(c);
   DB.uid = c.uid;
-  if (!DB.ownerChecked) {
+  if (DB.identityUid !== DB.uid) {
     const saved = (() => {
       try {
         return JSON.parse(localStorage.getItem("mis_db_meta") || "null");
@@ -3834,146 +4086,60 @@ async function dbEnsure() {
         return null;
       }
     })();
-    try {
-      await dbReq("rpc/mis_list_analysts", { method: "POST", body: "{}" });
-      DB.ownerMode = true;
-    } catch (e) {
-      if (
-        e.status === 404 ||
-        /PGRST202|function.+not found/i.test(e.message || "")
-      )
-        DB.ownerMode = false;
-      else throw e;
+    await dbReq("rpc/mis_list_analysts", { method: "POST", body: "{}" });
+    DB.identityUid = DB.uid;
+    DB.identityMismatch = !saved || saved.uid !== DB.uid;
+    if (DB.identityMismatch) {
+      DB.ver = 0;
+      DB.base = null;
+      DB.templatesReady = false;
+      DB.templatesDirty = false;
+      DB.templateRefs = null;
     }
-    DB.ownerChecked = true;
-    if (DB.ownerMode) {
-      DB.identityMismatch = !saved || saved.uid !== DB.uid;
-      if (DB.identityMismatch) {
-        DB.ver = 0;
-        DB.base = null;
-      }
-    } else DB.identityMismatch = false;
   }
   return c;
 }
-const dbFilter = () =>
-  DB.ownerMode ? "owner_id=eq." + encodeURIComponent(DB.uid) : "id=eq.main";
+const dbFilter = () => "owner_id=eq." + encodeURIComponent(DB.uid);
 const dbRow = async (sel) =>
   (
     await (await dbReq("mis_state?" + dbFilter() + "&select=" + sel)).json()
   )[0] || null;
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-/* Concurrent edits to distinct fields merge automatically; overlapping fields ask which version to keep. */
-function findConflicts(base, loc, rem) {
-  base = base || { co: [] };
-  const conflicts = [],
-    add = (name, field) => conflicts.push({ name, field });
-  new Set([
-    ...Object.keys(loc),
-    ...Object.keys(rem),
-    ...Object.keys(base),
-  ]).forEach((k) => {
-    if (k === "co" || k === "xd") return;
-    if (
-      !same(loc[k], base[k]) &&
-      !same(rem[k], base[k]) &&
-      !same(loc[k], rem[k])
-    )
-      add("MIS settings", k);
-  });
-  const bm = new Map((base.co || []).map((c) => [c.id, c])),
-    lm = new Map((loc.co || []).map((c) => [c.id, c])),
-    rm = new Map((rem.co || []).map((c) => [c.id, c]));
-  new Set([...lm.keys(), ...rm.keys()]).forEach((id) => {
-    const b = bm.get(id),
-      l = lm.get(id),
-      r = rm.get(id);
-    if (!l || !r) return;
-    new Set([
-      ...Object.keys(l),
-      ...Object.keys(r),
-      ...Object.keys(b || {}),
-    ]).forEach((k) => {
-      if (!same(l[k], b && b[k]) && !same(r[k], b && b[k]) && !same(l[k], r[k]))
-        add(l.n || r.n || String(id), k);
-    });
-  });
-  return conflicts;
-}
-function merge3(base, loc, rem, choice = "local") {
-  base = base || { co: [] };
-  const out = { ...rem };
-  new Set([
-    ...Object.keys(loc),
-    ...Object.keys(rem),
-    ...Object.keys(base),
-  ]).forEach((k) => {
-    if (k === "co" || k === "xd") return;
-    const localChanged = !same(loc[k], base[k]),
-      remoteChanged = !same(rem[k], base[k]),
-      conflict = localChanged && remoteChanged && !same(loc[k], rem[k]);
-    if (localChanged && !(choice === "remote" && conflict)) {
-      if (loc[k] === undefined) delete out[k];
-      else out[k] = loc[k];
-    }
-  });
-  const bm = new Map((base.co || []).map((c) => [c.id, c])),
-    lm = new Map((loc.co || []).map((c) => [c.id, c])),
-    rm = new Map((rem.co || []).map((c) => [c.id, c])),
-    co = [];
-  new Set([...lm.keys(), ...rm.keys()]).forEach((id) => {
-    const b = bm.get(id),
-      l = lm.get(id),
-      r = rm.get(id);
-    if (l && r) {
-      const o = { ...r };
-      new Set([
-        ...Object.keys(l),
-        ...Object.keys(r),
-        ...Object.keys(b || {}),
-      ]).forEach((k) => {
-        const localChanged = !same(l[k], b && b[k]),
-          remoteChanged = !same(r[k], b && b[k]),
-          conflict = localChanged && remoteChanged && !same(l[k], r[k]);
-        if (localChanged && !(choice === "remote" && conflict)) {
-          if (l[k] === undefined) delete o[k];
-          else o[k] = l[k];
-        }
-      });
-      co.push(o);
-    } else if (l) {
-      if (!b || !same(l, b)) co.push(l);
-    } else if (r) {
-      if (!b || !same(r, b)) co.push(r);
-    }
-  });
-  out.co = co;
-  return out;
-}
+const same = window.MISMerge.same,
+  findConflicts = window.MISMerge.findConflicts,
+  merge3 = window.MISMerge.merge3;
 const dbApply = (d) => {
-  S = Object.assign({ co: [], bk: [], map: DEF, inc: true }, d, { xd: false });
+  const localAssets = currentTemplateAssets(),
+    previousRef = S.templateRef || "",
+    next = Object.assign({ co: [], bk: [], map: DEF, inc: true }, d, {
+      xd: false,
+    });
+  if (!Object.prototype.hasOwnProperty.call(d, "docTemplates"))
+    next.docTemplates = localAssets.docTemplates;
+  const mail = Object.assign({}, next.mail || {});
+  for (const field of ["html", "signature", "att"])
+    if (!d.mail || !Object.prototype.hasOwnProperty.call(d.mail, field))
+      mail[field] = localAssets.mail[field];
+  if (Object.keys(mail).length) next.mail = mail;
+  S = next;
+  if (previousRef !== (S.templateRef || "")) {
+    DB.templatesReady = false;
+    DB.templateRefs = null;
+  }
+  loadMailSettings();
   caseDataVersion++;
 };
-function chooseConflict(conflicts) {
-  const preview = conflicts
-      .slice(0, 4)
-      .map((x) => x.name + " · " + x.field)
-      .join("\n"),
-    more =
-      conflicts.length > 4 ? "\n…and " + (conflicts.length - 4) + " more" : "";
-  return confirm(
-    "This data changed on another device too:\n" +
-      preview +
-      more +
-      "\n\nOK keeps your edits to overlapping fields. Cancel uses the Supabase values for those fields. Other non-conflicting edits are merged either way.",
-  )
-    ? "local"
-    : "remote";
+async function chooseConflict(conflicts) {
+  const result = await askConfirm(
+    "This data changed on another device too. Choose a version for each case; edits to different fields will still be merged.",
+    { title: "Resolve sync conflicts", conflicts },
+  );
+  return result === false ? null : result;
 }
 async function dbPush() {
   xst("Saving…", "saving");
   await dbEnsure();
-  if (DB.ownerMode && DB.identityMismatch) return "skip";
+  if (DB.identityMismatch) return "skip";
+  await syncTemplateAssets();
   const ownerFilter = dbFilter();
   for (let t = 0; t < 4; t++) {
     const loc = dbState();
@@ -3981,8 +4147,7 @@ async function dbPush() {
       r,
       j;
     if (!DB.ver) {
-      const row = { id: DB.ownerMode ? DB.uid : "main", data: loc, version: 1 };
-      if (DB.ownerMode) row.owner_id = DB.uid;
+      const row = { id: DB.uid, owner_id: DB.uid, data: loc, version: 1 };
       r = await dbReq("mis_state", {
         method: "POST",
         headers: {
@@ -4028,7 +4193,7 @@ async function dbPush() {
     }
     const rem = await dbRow("version,data");
     if (!rem) {
-      if (DB.ownerMode && DB.ver) {
+      if (DB.ver) {
         dbClearLocal();
         DB.ver = 0;
         DB.base = null;
@@ -4041,7 +4206,8 @@ async function dbPush() {
       continue;
     }
     const conflicts = findConflicts(DB.base, loc, rem.data),
-      choice = conflicts.length ? chooseConflict(conflicts) : "local";
+      choice = conflicts.length ? await chooseConflict(conflicts) : "local";
+    if (choice === null) throw new Error("Sync conflict resolution cancelled");
     dbApply(merge3(DB.base, loc, rem.data, choice));
     DB.identityMismatch = false;
     S.xd = true;
@@ -4094,11 +4260,22 @@ async function dbPull(first) {
   DB.loadError = null;
   try {
     await dbEnsure();
+    if (first && !DB.ready && DB.identityMismatch) dbClearLocal();
     let includeDataOnFirstQuery = false;
     if (first && !DB.ready) {
       const cached = await cacheRead(DB.uid);
       if (cached && cached.data) {
-        dbApply(cached.data);
+        const cachedData = Object.assign({}, cached.data);
+        if (cached.templates) {
+          cachedData.docTemplates = cached.templates.docTemplates || {};
+          cachedData.mail = Object.assign({}, cachedData.mail || {}, {
+            html: (cached.templates.mail && cached.templates.mail.html) || "",
+            signature: (cached.templates.mail && cached.templates.mail.signature) || "",
+            att: (cached.templates.mail && cached.templates.mail.att) || null,
+          });
+        }
+        dbApply(cachedData);
+        DB.templatesDirty = !!cached.templatesDirty;
         DB.ver = cached.version || 0;
         DB.base = cached.data;
         DB.identityMismatch = false;
@@ -4106,41 +4283,40 @@ async function dbPull(first) {
         DB.deletedRow = false;
         render();
         xst("Showing saved data while syncing…", "saving");
-      } else includeDataOnFirstQuery = DB.ver === 0;
+      }
     }
-    if (S.xd && !(DB.ownerMode && DB.identityMismatch) && !(await xPushDb()))
+    if (S.xd && !DB.identityMismatch && !(await xPushDb()))
       return;
+    const manifestKnown =
+      DB.templatesReady || (await templateStorage.readManifest(DB.uid));
+    includeDataOnFirstQuery =
+      !manifestKnown || MISDBTemplates.hasPayload(DB.base || {});
     const m = await dbRow(includeDataOnFirstQuery ? "version,data" : "version");
     if (!m) {
-      if (DB.ownerMode) {
-        await dbWho(await dbTok());
-        await cacheDeleteUser(DB.uid);
-        dbClearLocal();
-        DB.ver = 0;
-        DB.base = null;
-        DB.identityMismatch = false;
-        DB.deletedRow = false;
-        DB.ready = true;
-        dbSaveMeta();
-        xst("Database connected – no cases for this login", "o");
-        updateAuthAction();
-        render();
-        startRealtime();
-        return;
-      }
-      if (first && S.co.length) await xPushDb();
-      else {
-        xst("Database connected – empty", "o");
-        DB.ready = true;
-        DB.loadError = null;
-        updateAuthAction();
-        render();
-      }
+      await cacheDeleteUser(DB.uid);
+      dbClearLocal();
+      DB.ver = 0;
+      DB.base = null;
+      DB.identityMismatch = false;
+      DB.deletedRow = false;
+      DB.ready = true;
+      DB.loadError = null;
+      DB.templatesReady = false;
+      DB.templatesDirty = false;
+      DB.templateRefs = null;
+      dbSaveMeta();
+      xst("Database connected – no cases for this login", "o");
+      updateAuthAction();
+      render();
       startRealtime();
       return;
     }
-    if (m.version !== DB.ver) {
+    if (includeDataOnFirstQuery || m.version !== DB.ver) {
       const r = includeDataOnFirstQuery ? m : await dbRow("version,data");
+      const embeddedTemplates = MISDBTemplates.hasPayload(r.data),
+        payloadBefore = embeddedTemplates
+          ? new TextEncoder().encode(JSON.stringify(r.data)).length
+          : 0;
       dbApply(r.data);
       DB.ver = r.version;
       DB.base = r.data;
@@ -4148,8 +4324,21 @@ async function dbPull(first) {
       DB.deletedRow = false;
       dbSaveMeta();
       DB.ready = true;
+      const templateRefChanged = await syncTemplateAssets();
+      if (embeddedTemplates || templateRefChanged) await dbPush();
+      if (embeddedTemplates && DB.ready) {
+        const payloadAfter = new TextEncoder().encode(JSON.stringify(dbState())).length,
+          size = (bytes) =>
+            bytes >= 1024 * 1024
+              ? (bytes / (1024 * 1024)).toFixed(2) + " MB"
+              : (bytes / 1024).toFixed(1) + " KB";
+        toast(`Templates migrated: case payload ${size(payloadBefore)} → ${size(payloadAfter)}`);
+      }
       await cacheWrite();
       render();
+    } else if (!DB.templatesReady || DB.templatesDirty) {
+      const templateRefChanged = await syncTemplateAssets();
+      if (templateRefChanged) await dbPush();
     }
     DB.ready = true;
     updateAuthAction();
@@ -4204,7 +4393,7 @@ async function startRealtime() {
     rtToken = c.at;
     ws.onopen = () => {
       if (rtSocket !== ws) return;
-      const filter = DB.ownerMode ? "owner_id=eq." + DB.uid : "id=eq.main";
+      const filter = "owner_id=eq." + DB.uid;
       ws.send(
         JSON.stringify({
           topic,
@@ -4310,12 +4499,12 @@ async function historyDlg(id) {
     dlg.showModal();
   } catch (e) {
     toast(
-      "History unavailable: apply the MIS security migration first. " +
+      "Could not load case history. " +
         e.message,
     );
   }
 }
-function bulkTransfer() {
+async function bulkTransfer() {
   const selected = new Set(S.bk.map((b) => b.id)),
     cs = list().filter((c) => selected.has(c.id)),
     cases = cs.filter((c) => !c.tr && !c.w),
@@ -4328,12 +4517,13 @@ function bulkTransfer() {
       " withdrawn or already transferred case(s) will be skipped."
     : "";
   if (
-    !confirm(
+    !(await askConfirm(
       "Mark " +
         cases.length +
         " selected case(s) from the current filtered results as Transferred? They will disappear from Status: live and remain available under Status: transferred." +
         note,
-    )
+      { title: "Mark cases transferred", acceptLabel: "Mark transferred" },
+    ))
   )
     return;
   const before = cloneState(),
@@ -4359,14 +4549,6 @@ async function transferDlg(c) {
     return toast("Connect the database before transferring a case");
   try {
     await dbEnsure();
-    if (!DB.ownerMode) {
-      DB.ownerChecked = false;
-      await dbEnsure();
-    }
-    if (!DB.ownerMode)
-      return toast(
-        "First run the account-separation SQL setup in Supabase; then refresh and try again",
-      );
     const people = await (
       await dbReq("rpc/mis_list_analysts", { method: "POST", body: "{}" })
     ).json();
@@ -4399,13 +4581,14 @@ async function transferDlg(c) {
         person = people.find((p) => p.user_id === recipient);
       if (!person) return toast("Choose an analyst first");
       if (
-        !confirm(
+        !(await askConfirm(
           "Transfer " +
             c.n +
             " to " +
             person.display_name +
             "? It will be removed from your cases and appear in theirs.",
-        )
+          { title: "Transfer case", acceptLabel: "Transfer" },
+        ))
       )
         return;
       const btn = $("#transfer-confirm");
@@ -4424,14 +4607,14 @@ async function transferDlg(c) {
       }
     };
   } catch (e) {
-    toast("Could not load analyst accounts: " + e.message);
+    toast("Could not load transfer options: " + e.message);
   }
 }
 function dbDlg() {
   const c = DB.cfg() || {},
     dlg = $("#dlg");
   dlg.innerHTML =
-    '<div class="dh db-login-title">Database sync (all your devices)</div><div class="db db-login-fields"><p class="f mut" style="margin:0;font-size:12px">Sign in with your Supabase account. After the account-separation setup, each analyst sees only their cases. Transfer cases before deleting an analyst account; Supabase blocks deletion while it still owns cases. Each analyst uses their own email and password. Your password is not stored; this browser keeps a sign-in session.</p><label class="f">Email<input id="dbe" type="email" value="' +
+    '<div class="dh db-login-title">Sign in to Pratham MIS</div><div class="db db-login-fields"><p class="f mut" style="margin:0;font-size:13px">Sign in to sync your cases across devices. Each account can access only its own cases. This browser keeps your sign-in session until you sign out.</p><label class="f">Email<input id="dbe" type="email" value="' +
     esc(c.email || "") +
     '" autocomplete="username"></label><label class="f">Password<input id="dbp" type="password" autocomplete="current-password"></label></div><div class="df db-login-actions">' +
     '<button class="btn" value="x">Cancel</button><button class="btn p" value="ok">Connect &amp; sync</button></div>';
@@ -4444,35 +4627,13 @@ function dbDlg() {
     if (v === "off") return dbSignOut(false);
     const cfg = { url: DB_URL, key: DB_KEY, email: $("#dbe").value.trim() },
       pw = $("#dbp").value;
-    if (!/^https:\/\/[\w-]+\.supabase\.co$/.test(cfg.url))
-      return toast("Project URL should look like https://xxxx.supabase.co");
     if (!cfg.email || !pw) return toast("Enter your email and password");
-    if (
-      /^sb_secret_/.test(cfg.key) ||
-      (() => {
-        try {
-          return /service_role/.test(
-            atob(
-              (cfg.key.split(".")[1] || "")
-                .replace(/-/g, "+")
-                .replace(/_/g, "/"),
-            ),
-          );
-        } catch (e) {
-          return false;
-        }
-      })()
-    )
-      return toast(
-        "That is the secret key. Use the publishable / anon key instead.",
-      );
     const oldCfg = localStorage.getItem("mis_db"),
       oldMeta = localStorage.getItem("mis_db_meta"),
       prev = oldCfg ? JSON.parse(oldCfg) : null;
     try {
       await dbAuth(cfg, "password", { email: cfg.email, password: pw });
-      DB.ownerChecked = false;
-      DB.ownerMode = false;
+      DB.identityUid = null;
       DB.identityMismatch = false;
       DB.ver = 0;
       DB.base = null;
@@ -4480,23 +4641,18 @@ function dbDlg() {
       DB.loadError = null;
       if (S.co.length) {
         await dbEnsure();
-        if (DB.ownerMode && prev && prev.uid && prev.uid !== cfg.uid) {
-          dbClearLocal();
-          DB.ver = 0;
-          DB.base = null;
-          DB.identityMismatch = true;
-        }
         const m = await dbRow("version");
         if (
           m &&
           S.co.length &&
           !DB.base &&
           !DB.identityMismatch &&
-          !confirm(
+          !(await askConfirm(
             "The database already has data. Replace the " +
               S.co.length +
-              " case(s) on this device with the database version?\n\nOK = use the database data\nCancel = stop",
-          )
+              " case(s) on this device with the database version?",
+            { title: "Use saved cases", acceptLabel: "Use database version" },
+          ))
         )
           throw new Error("Cancelled");
       }
@@ -4513,7 +4669,7 @@ function dbDlg() {
       if (oldCfg) localStorage.setItem("mis_db", oldCfg);
       else localStorage.removeItem("mis_db");
       if (oldMeta) localStorage.setItem("mis_db_meta", oldMeta);
-      DB.ownerChecked = false;
+      DB.identityUid = null;
       DB.uid = (prev && prev.uid) || null;
       updateAuthAction();
       toast("Couldn’t connect: " + err.message);
@@ -4540,7 +4696,7 @@ if (DB.cfg()) {
   dbPoll();
   xPull(true);
 } else {
-  xst("Sign in to load cases", "w");
+  xst("Sign in to view cases", "w");
   updateAuthAction();
 }
 /* ---------- post-committee deadlines (working days) ---------- */
@@ -4622,7 +4778,7 @@ function doneDlg(ids) {
   const dlg = $("#dlg"),
     cs = ids.map((i) => co(i)).filter((c) => c && !prDone(c) && !c.tr && !c.w);
   if (!cs.length) return toast("Select pending committee cases first");
-  dlg.innerHTML = `<div class="dh">Record PR / website upload date for ${cs.length} selected case${cs.length === 1 ? "" : "s"}</div><div class="db"><label class="f">Date uploaded<input type="date" id="dd" value="${S.ld || cs[0].cd || iso(TODAY)}"></label><p class="f mut">This date applies to all ${cs.length} selected cases, updates their Last PR date and removes them from Deadlines.</p></div><div class="df"><button class="btn" value="x">Cancel</button><button class="btn p" value="ok">Record date</button></div>`;
+  dlg.innerHTML = `<div class="dh">Record PR / website upload date for ${cs.length} selected case${cs.length === 1 ? "" : "s"}</div><div class="db"><label class="f">Date uploaded<input type="date" id="dd" value="${esc(M.toISO(S.ld || cs[0].cd || iso(TODAY)) || "")}"></label><p class="f mut">This date applies to all ${cs.length} selected cases, updates their Last PR date and removes them from Deadlines.</p></div><div class="df"><button class="btn" value="x">Cancel</button><button class="btn p" value="ok">Record date</button></div>`;
   dlg.showModal();
   dlg.onclick = (e) => {
     const v = e.target.tagName === "BUTTON" ? e.target.value : "";
@@ -4828,18 +4984,18 @@ function dl() {
             ? `<span class="tag ${c[f] > d ? "warn" : "ok"}">${c[f] > d ? `${uiIcon("warning")}Done late ` : `${uiIcon("check")}Done `}${fd(c[f])}</span>`
             : dchip(rem(t, d), d, c, f),
         sent = f === "sd";
-      return `<td data-label="${sent ? "Client delivery due" : "Website upload due"}">${fd(d)}<div>${chip}</div></td><td data-label="${sent ? "Sent on" : "Uploaded on"}" style="white-space:nowrap"><input type="date" aria-label="${sent ? "Client sent date" : "Website upload date"} for ${esc(c.n)}" data-dk="${f}" data-id="${c.id}" value="${c[f] || ""}"><button class="btn" data-dn="${f}" data-id="${c.id}" style="padding:3px 8px" aria-label="Set ${sent ? "client sent date" : "website upload date"} for ${esc(c.n)} to today">${uiIcon("check")}Today</button></td>`;
+      return `<td data-label="${sent ? "Client delivery due" : "Website upload due"}">${fd(d)}<div>${chip}</div></td><td data-label="${sent ? "Sent on" : "Uploaded on"}" style="white-space:nowrap"><input type="date" aria-label="${sent ? "Client sent date" : "Website upload date"} for ${esc(c.n)}" data-dk="${f}" data-id="${esc(c.id)}" value="${esc(M.toISO(c[f]) || "")}"><button class="btn" data-dn="${f}" data-id="${esc(c.id)}" style="padding:3px 8px" aria-label="Set ${sent ? "client sent date" : "website upload date"} for ${esc(c.n)} to today">${uiIcon("check")}Today</button></td>`;
     },
     perm = window.Notification ? Notification.permission : "";
   return `<div class="panel"><h2>Post-committee deadlines</h2><p class="mut" style="margin:0 0 10px;font-size:13px">Rating Letter and Press Release to the client: <b>1 working day</b> after the committee. PR on the Infomerics website: <b>7 working days</b> after. Weekends${S.sat ? " (except Saturdays)" : ""} and the holidays you add are skipped. A case remains pending until the website PR is uploaded. Entering the Rating Letter / client PR date only marks that step done; it does <b>not</b> complete the website PR deadline. Marking website upload records a new PR-history row, updates Last PR date in the MIS, and removes the case from this list.</p><div class="bar" style="margin:0"><button class="btn" id="hol">Holidays & working days…</button><button class="btn" id="cdd">Committee dates…</button>${perm === "default" ? '<button class="btn p" id="ntf">Enable desktop alerts</button>' : perm === "granted" ? '<span class="tag ok" aria-live="polite">Desktop alerts on</span>' : perm === "denied" ? '<span class="tag warn">Desktop alerts blocked in browser settings</span>' : '<span class="mut" style="font-size:12px">Desktop alerts unavailable in this browser</span>'}<label class="mut"><input type="checkbox" id="dcm" ${F.dc ? "checked" : ""}> show completed</label></div><div class="bar" style="margin:10px 0 0"><button class="btn" id="dall-select">Select all pending</button><span class="mut">Select cases below, then use the date and actions in the sticky bar. Desktop alerts check every minute while this tracker is open.</span></div></div>
- <div class="deadline-filters"><input type="search" id="dq" placeholder="Search company…" value="${esc(F.dq || "")}"><label class="date-filter"><span>Committee date</span><input type="date" id="cdf" value="${esc(F.cdf || "")}" aria-label="Filter by committee date"></label><button class="btn" id="dclrf" style="padding:6px 10px">Clear filters</button></div><p class="mut deadline-hint">Record each client and website date as the work is completed.</p><div class="tw deadline-wrap"><table class="deadline-table"><thead><tr><th><input type="checkbox" id="dsa" aria-label="Select all visible pending cases" ${rows.length && rows.every((c) => F.ds && F.ds.has(c.id)) ? "checked" : ""}></th><th>Company</th><th>Committee</th><th>Last PR</th><th>RL & PR to client due</th><th>Sent on</th><th>PR on website due</th><th>Uploaded on</th></tr></thead><tbody>${rows.map((c) => `<tr class="r"><td data-label="Select"><input type="checkbox" data-ds="${c.id}" ${F.ds && F.ds.has(c.id) ? "checked" : ""} aria-label="Select ${esc(c.n)}"></td><td data-label="Company"><button type="button" class="deadline-company" data-e="${c.id}" aria-label="Open case for ${esc(c.n)}">${esc(c.n)}</button></td><td data-label="Committee">${fd(M.committeeDateForDisplay(c))}</td><td data-label="Last PR">${fd(c.lp)}</td>${cf(c, "sd", 1)}${cf(c, "ud", 7)}</tr>`).join("") || '<tr><td colspan="8" class="empty">Nothing pending. A case appears here on or after its committee date when PR is pending or timers are running, until website upload is recorded.</td></tr>'}</tbody></table></div>`;
+ ${S.hol && S.hol.length ? "" : '<aside class="holiday-empty" role="note"><span><strong>No office holidays added.</strong> Deadlines currently skip Sundays and your Saturday settings only.</span><button class="btn" type="button" id="hol-empty">Add holidays</button></aside>'}<div class="deadline-filters"><input type="search" id="dq" placeholder="Search company…" value="${esc(F.dq || "")}"><label class="date-filter"><span>Committee date</span><input type="date" id="cdf" value="${esc(F.cdf || "")}" aria-label="Filter by committee date"></label><button class="btn" id="dclrf" style="padding:6px 10px">Clear filters</button></div><p class="mut deadline-hint">Record each client and website date as the work is completed.</p><div class="tw deadline-wrap"><table class="deadline-table"><thead><tr><th><input type="checkbox" id="dsa" aria-label="Select all visible pending cases" ${rows.length && rows.every((c) => F.ds && F.ds.has(c.id)) ? "checked" : ""}></th><th>Company</th><th>Committee</th><th>Last PR</th><th>RL & PR to client due</th><th>Sent on</th><th>PR on website due</th><th>Uploaded on</th></tr></thead><tbody>${rows.map((c) => `<tr class="r"><td data-label="Select"><input type="checkbox" data-ds="${esc(c.id)}" ${F.ds && F.ds.has(c.id) ? "checked" : ""} aria-label="Select ${esc(c.n)}"></td><td data-label="Company"><button type="button" class="deadline-company" data-e="${esc(c.id)}" aria-label="Open case for ${esc(c.n)}">${esc(c.n)}</button></td><td data-label="Committee">${fd(M.committeeDateForDisplay(c))}</td><td data-label="Last PR">${fd(c.lp)}</td>${cf(c, "sd", 1)}${cf(c, "ud", 7)}</tr>`).join("") || '<tr><td colspan="8" class="empty">Nothing pending. A case appears here on or after its committee date when PR is pending or timers are running, until website upload is recorded.</td></tr>'}</tbody></table></div>`;
 }
 function heldDlg() {
   const cs = S.bk
       .map((b) => co(b.id))
       .filter((c) => c && !M.toISO(c.ud) && !c.tr && !c.w),
     dlg = $("#dlg");
-  dlg.innerHTML = `<div class="dh">Committee held · ${cs.length} case(s)</div><div class="db"><label class="f">Committee date<input type="date" id="hd" value="${S.lcd || iso(NOW())}"></label><p class="f mut" style="margin:0;font-size:12px">${cs.length ? "Starts two timers for each selected case: Rating Letter & Press Release to the client (1 working day) and PR on the website (7 working days). Enter the actual held date; future dates cannot start timers. Cases with a website upload already recorded are skipped. After the date arrives, active timers appear in Deadlines until upload is recorded." : "No eligible cases selected. Select active Committee cases that do not already have a website upload."}</p></div><div class="df"><button class="btn" value="x">Cancel</button><button class="btn p" value="ok" ${cs.length ? "" : "disabled"}>Start timers</button></div>`;
+  dlg.innerHTML = `<div class="dh">Committee held · ${cs.length} case(s)</div><div class="db"><label class="f">Committee date<input type="date" id="hd" value="${esc(M.toISO(S.lcd || iso(NOW())) || "")}"></label><p class="f mut" style="margin:0;font-size:12px">${cs.length ? "Starts two timers for each selected case: Rating Letter & Press Release to the client (1 working day) and PR on the website (7 working days). Enter the actual held date; future dates cannot start timers. Cases with a website upload already recorded are skipped. After the date arrives, active timers appear in Deadlines until upload is recorded." : "No eligible cases selected. Select active Committee cases that do not already have a website upload."}</p></div><div class="df"><button class="btn" value="x">Cancel</button><button class="btn p" value="ok" ${cs.length ? "" : "disabled"}>Start timers</button></div>`;
   dlg.showModal();
   dlg.onclick = async (e) => {
     const v = e.target.tagName === "BUTTON" ? e.target.value : "";
@@ -4891,7 +5047,7 @@ function cdDlg() {
   });
   const dlg = $("#dlg"),
     E = Object.entries(m).sort();
-  dlg.innerHTML = `<div class="dh">Committee dates</div><div class="db"><p class="f mut" style="margin:0;font-size:12px">Only cases that were actually presented should have a committee date. Tick the dates that are wrong and clear them: those cases drop off the deadlines list, and the date is cleared in Supabase.</p>${E.map(([d, n]) => `<label class="f" style="flex-direction:row;align-items:center;gap:8px;color:var(--ink);font-size:14px"><input type="checkbox" value="${d}"> ${fd(d)} · ${n} case${n > 1 ? "s" : ""}</label>`).join("") || '<p class="f mut" style="margin:0">No committee dates are set.</p>'}</div><div class="df"><button class="btn" value="x">Close</button><button class="btn p" value="ok">Clear selected dates</button></div>`;
+  dlg.innerHTML = `<div class="dh">Committee dates</div><div class="db"><p class="f mut" style="margin:0;font-size:12px">Only cases that were actually presented should have a committee date. Tick the dates that are wrong and clear them: those cases drop off the deadlines list, and the date is cleared in Supabase.</p>${E.map(([d, n]) => `<label class="f" style="flex-direction:row;align-items:center;gap:8px;color:var(--ink);font-size:14px"><input type="checkbox" value="${esc(M.toISO(d) || "")}"> ${esc(fd(d))} · ${n} case${n > 1 ? "s" : ""}</label>`).join("") || '<p class="f mut" style="margin:0">No committee dates are set.</p>'}</div><div class="df"><button class="btn" value="x">Close</button><button class="btn p" value="ok">Clear selected dates</button></div>`;
   dlg.showModal();
   dlg.onclick = (e) => {
     const v = e.target.tagName === "BUTTON" ? e.target.value : "";
@@ -4913,7 +5069,7 @@ function cdDlg() {
 }
 function holDlg() {
   const dlg = $("#dlg");
-  dlg.innerHTML = `<div class="dh">Holidays & working days</div><div class="db"><label class="f">Holidays (one date per line, as 2026-11-09 or 09-11-2026)<textarea id="hl" rows="9">${(S.hol || []).join("\n")}</textarea></label><label class="f"><span><input type="checkbox" id="st6" ${S.sat ? "checked" : ""}> Saturdays are working days</span></label><label class="f"><span><input type="checkbox" id="st24" ${S.sat24 ? "checked" : ""}> 2nd and 4th Saturdays are off</span></label><p class="f mut" style="margin:0;font-size:12px">Sundays are always skipped. I don't know your office holiday list, so add the dates here.</p></div><div class="df"><button class="btn" value="x">Cancel</button><button class="btn p" value="ok">Save</button></div>`;
+  dlg.innerHTML = `<div class="dh">Holidays & working days</div><div class="db"><label class="f">Holidays (one date per line, as 2026-11-09 or 09-11-2026)<textarea id="hl" rows="9">${esc((S.hol || []).join("\n"))}</textarea></label><label class="f"><span><input type="checkbox" id="st6" ${S.sat ? "checked" : ""}> Saturdays are working days</span></label><label class="f"><span><input type="checkbox" id="st24" ${S.sat24 ? "checked" : ""}> 2nd and 4th Saturdays are off</span></label><p class="f mut" style="margin:0;font-size:12px">Sundays are always skipped. I don't know your office holiday list, so add the dates here.</p></div><div class="df"><button class="btn" value="x">Cancel</button><button class="btn p" value="ok">Save</button></div>`;
   dlg.showModal();
   dlg.onclick = (e) => {
     const v = e.target.tagName === "BUTTON" ? e.target.value : "";
@@ -4947,6 +5103,7 @@ async function exportPortfolio() {
   const f = await pick(".xlsx,.xlsm");
   if (!f) return;
   try {
+    await preparePizZip($("#xs"));
     const b = await f.arrayBuffer(),
       o = patchXlsx(b, S.co);
     const ext = /\.xlsm$/i.test(f.name) ? ".xlsm" : ".xlsx";
@@ -5047,7 +5204,7 @@ app.addEventListener("click", (e) => {
     return;
   }
   if (t.id === "held") return heldDlg();
-  if (t.id === "hol") return settingsDlg();
+  if (t.id === "hol" || t.id === "hol-empty") return settingsDlg();
   if (t.id === "cdd") return cdDlg();
   if (t.id === "ntf") {
     if (typeof Notification === "undefined")

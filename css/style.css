@@ -387,6 +387,75 @@ dialog {
 dialog::backdrop {
   background: rgba(10, 14, 20, 0.5);
 }
+.confirm-dialog {
+  width: min(520px, 94vw);
+}
+#confirm-message {
+  grid-column: 1 / -1;
+  margin: 0;
+  white-space: pre-line;
+}
+#conflict-groups {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 10px;
+}
+.conflict-group {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+}
+.conflict-group h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+.conflict-group p {
+  margin: 0 0 10px;
+  color: var(--mut);
+}
+.conflict-group fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.conflict-group legend {
+  margin-bottom: 6px;
+  font-weight: 650;
+}
+.conflict-group label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.conflict-choice-group {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+}
+.conflict-choice-group legend {
+  padding: 0 4px;
+  font-weight: 650;
+}
+.conflict-choice-fields {
+  color: var(--mut);
+  margin: 0 0 10px;
+}
+.conflict-choice-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.conflict-choice-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
 .dh {
   padding: 16px 20px;
   border-bottom: 1px solid var(--line);
@@ -1371,6 +1440,23 @@ nav button.on {
 .deadline-hint {
   margin: 0 0 8px;
   font-size: 11px;
+}
+.holiday-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 10px 0;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--warn) 35%, var(--line));
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--warn) 8%, var(--card));
+  color: var(--ink);
+}
+.holiday-empty strong {
+  display: block;
+  margin-bottom: 2px;
 }
 .tw.deadline-wrap {
   width: 100%;
