@@ -30,14 +30,15 @@ test("tab indicator uses scroll-aware spring motion and respects reduced motion"
   assert.match(css, /prefers-reduced-motion:reduce\)[\s\S]*?#primary-nav \.nav-indicator/);
 });
 
-test("account dropdown retains sign-in, sign-out, database and settings actions", () => {
+test("profile menu stays focused and settings actions remain available in the settings hub", () => {
   assert.match(html, /class="profile-card"/);
   assert.doesNotMatch(html, /id="profile-status"/);
   assert.match(html, /id="sync-status"/);
-  for (const id of ["auth-action", "dbs", "settings", "rules", "th"]) assert.match(html, new RegExp(`id="${id}"`));
-  assert.match(app, /function updateAuthAction\(\)[\s\S]*?querySelector\("\.menu-label"\)/);
+  for (const id of ["auth-action", "dbs", "settings", "rules", "th", "company-lists", "holidays"])
+    assert.match(html, new RegExp(`id="${id}"`));
+  assert.match(app, /function updateAuthAction\(\)[\s\S]*?b\.textContent=on\?"Account sync status…":"Sign in…"/);
   assert.match(app, /#auth-action"\)\.onclick=\(\)=>\(?DB\.cfg\(\)\?dbSignOut\(false\):dbDlg\(\)\)?/);
-  assert.match(html, /aria-label="More actions"/);
+  assert.match(html, /aria-label="Account menu"/);
 });
 
 test("phone and laptop layouts preserve navigation, 44px targets, and safe-area viewport", () => {
@@ -46,7 +47,7 @@ test("phone and laptop layouts preserve navigation, 44px targets, and safe-area 
   assert.match(css, /@media\(max-width:380px\)/);
   assert.match(css, /@media\(min-width:1101px\)[\s\S]*header\{display:grid/);
   assert.match(css, /\.btn,#primary-nav button,\.menu button,input:not\(\[type=checkbox\]\),select,\.date-filter\{min-height:44px\}/);
-  assert.match(html, /id="nav-toggle"[^>]*aria-controls="primary-nav"/);
+  assert.match(html, /id="nav-toggle"[^>]*aria-controls="sidebar"/);
 });
 
 test("interface cache versions refresh only the visual layer and app code", () => {

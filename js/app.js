@@ -3627,10 +3627,7 @@ function updateAuthAction() {
       on ? "Sign out and clear this device" : "Sign in to Pratham MIS",
     );
   }
-  if (b)
-    b.querySelector(".menu-label").textContent = on
-      ? "Account sync status…"
-      : "Sign in…";
+  if (b) b.textContent = on ? "Account sync status…" : "Sign in…";
   if (profile)
     profile.textContent = on
       ? DB.ready
@@ -4719,6 +4716,21 @@ function dl() {
       )
       .sort((a, b) => mn(a) - mn(b));
   F.visibleDeadlines = rows.map((c) => c.id);
+  const deadlineGroups = new Map(
+      ["Overdue", "Due today", "Next 7 working days", "Upcoming", "Completed"].map((label) => [label, []]),
+    );
+  rows.forEach((c) => {
+    const label = !pend(c)
+      ? "Completed"
+      : mn(c) < 0
+        ? "Overdue"
+        : mn(c) === 0
+          ? "Due today"
+          : mn(c) <= 7
+            ? "Next 7 working days"
+            : "Upcoming";
+    deadlineGroups.get(label).push(c);
+  });
   const cf = (c, f, n) => {
       const d =
           deadlinesFor(c)[
@@ -4732,9 +4744,15 @@ function dl() {
         sent = f === "sd";
       return `<td data-label="${sent ? "Client delivery due" : "Website upload due"}">${fd(d)}<div>${chip}</div></td><td data-label="${sent ? "Sent on" : "Uploaded on"}" style="white-space:nowrap"><input type="date" aria-label="${sent ? "Client sent date" : "Website upload date"} for ${esc(c.n)}" data-dk="${f}" data-id="${esc(c.id)}" value="${esc(M.toISO(c[f]) || "")}"><button class="btn" data-dn="${f}" data-id="${esc(c.id)}" style="padding:3px 8px" aria-label="Set ${sent ? "client sent date" : "website upload date"} for ${esc(c.n)} to today">${uiIcon("check")}Today</button></td>`;
     },
-    perm = window.Notification ? Notification.permission : "";
+    perm = window.Notification ? Notification.permission : "",
+    rowHtml = (c) =>
+      `<tr class="r"><td data-label="Select"><input type="checkbox" data-ds="${esc(c.id)}" ${F.ds && F.ds.has(c.id) ? "checked" : ""} aria-label="Select ${esc(c.n)}"></td><td data-label="Company"><button type="button" class="deadline-company" data-e="${esc(c.id)}" aria-label="Open case for ${esc(c.n)}">${esc(c.n)}</button></td><td data-label="Committee">${fd(M.committeeDateForDisplay(c))}</td><td data-label="Last PR">${fd(c.lp)}</td>${cf(c, "sd", 1)}${cf(c, "ud", 7)}</tr>`,
+    groupedRows = [...deadlineGroups]
+      .filter(([, cases]) => cases.length)
+      .map(([label, cases]) => `<tr class="deadline-group"><th colspan="8">${label}<span>${cases.length}</span></th></tr>${cases.map(rowHtml).join("")}`)
+      .join("");
   return `<div class="panel"><h2>Post-committee deadlines</h2><p class="mut" style="margin:0 0 10px;font-size:13px">Rating Letter and Press Release to the client: <b>1 working day</b> after the committee. PR on the Infomerics website: <b>7 working days</b> after. Weekends${S.sat ? " (except Saturdays)" : ""} and the holidays you add are skipped. A case remains pending until the website PR is uploaded. Entering the Rating Letter / client PR date only marks that step done; it does <b>not</b> complete the website PR deadline. Marking website upload records a new PR-history row, updates Last PR date in the MIS, and removes the case from this list.</p><div class="bar" style="margin:0"><button class="btn" id="hol">Holidays & working days…</button><button class="btn" id="cdd">Committee dates…</button>${perm === "default" ? '<button class="btn p" id="ntf">Enable desktop alerts</button>' : perm === "granted" ? '<span class="tag ok" aria-live="polite">Desktop alerts on</span>' : perm === "denied" ? '<span class="tag warn">Desktop alerts blocked in browser settings</span>' : '<span class="mut" style="font-size:12px">Desktop alerts unavailable in this browser</span>'}<label class="mut"><input type="checkbox" id="dcm" ${F.dc ? "checked" : ""}> show completed</label></div><div class="bar" style="margin:10px 0 0"><button class="btn" id="dall-select">Select all pending</button><span class="mut">Select cases below, then use the date and actions in the sticky bar. Desktop alerts check every minute while this tracker is open.</span></div></div>
- ${S.hol && S.hol.length ? "" : '<aside class="holiday-empty" role="note"><span><strong>No office holidays added.</strong> Deadlines currently skip Sundays and your Saturday settings only.</span><button class="btn" type="button" id="hol-empty">Add holidays</button></aside>'}<div class="deadline-filters"><input type="search" id="dq" placeholder="Search company…" value="${esc(F.dq || "")}"><label class="date-filter"><span>Committee date</span><input type="date" id="cdf" value="${esc(F.cdf || "")}" aria-label="Filter by committee date"></label><button class="btn" id="dclrf" style="padding:6px 10px">Clear filters</button></div><p class="mut deadline-hint">Record each client and website date as the work is completed.</p><div class="tw deadline-wrap"><table class="deadline-table"><thead><tr><th><input type="checkbox" id="dsa" aria-label="Select all visible pending cases" ${rows.length && rows.every((c) => F.ds && F.ds.has(c.id)) ? "checked" : ""}></th><th>Company</th><th>Committee</th><th>Last PR</th><th>RL & PR to client due</th><th>Sent on</th><th>PR on website due</th><th>Uploaded on</th></tr></thead><tbody>${rows.map((c) => `<tr class="r"><td data-label="Select"><input type="checkbox" data-ds="${esc(c.id)}" ${F.ds && F.ds.has(c.id) ? "checked" : ""} aria-label="Select ${esc(c.n)}"></td><td data-label="Company"><button type="button" class="deadline-company" data-e="${esc(c.id)}" aria-label="Open case for ${esc(c.n)}">${esc(c.n)}</button></td><td data-label="Committee">${fd(M.committeeDateForDisplay(c))}</td><td data-label="Last PR">${fd(c.lp)}</td>${cf(c, "sd", 1)}${cf(c, "ud", 7)}</tr>`).join("") || '<tr><td colspan="8" class="empty">Nothing pending. A case appears here on or after its committee date when PR is pending or timers are running, until website upload is recorded.</td></tr>'}</tbody></table></div>`;
+ ${S.hol && S.hol.length ? "" : '<aside class="holiday-empty" role="note"><span><strong>No office holidays added.</strong> Deadlines currently skip Sundays and your Saturday settings only.</span><button class="btn" type="button" id="hol-empty">Add holidays</button></aside>'}<div class="deadline-filters"><input type="search" id="dq" placeholder="Search company…" value="${esc(F.dq || "")}"><label class="date-filter"><span>Committee date</span><input type="date" id="cdf" value="${esc(F.cdf || "")}" aria-label="Filter by committee date"></label><button class="btn" id="dclrf" style="padding:6px 10px">Clear filters</button></div><p class="mut deadline-hint">Record each client and website date as the work is completed.</p><div class="tw deadline-wrap"><table class="deadline-table"><thead><tr><th><input type="checkbox" id="dsa" aria-label="Select all visible pending cases" ${rows.length && rows.every((c) => F.ds && F.ds.has(c.id)) ? "checked" : ""}></th><th>Company</th><th>Committee</th><th>Last PR</th><th>RL & PR to client due</th><th>Sent on</th><th>PR on website due</th><th>Uploaded on</th></tr></thead><tbody>${groupedRows || '<tr><td colspan="8" class="empty">Nothing pending. A case appears here on or after its committee date when PR is pending or timers are running, until website upload is recorded.</td></tr>'}</tbody></table></div>`;
 }
 function heldDlg() {
   const cs = S.bk
@@ -5217,33 +5235,17 @@ app.addEventListener("input", (e) => {
     render();
   }, 120);
 });
-const headerEl = document.querySelector("header"),
+const shell = $(".app-shell"),
   navToggle = $("#nav-toggle");
 const mobileActions = $("#mobile-actions");
 const closeNav = () => {
-  headerEl.classList.remove("nav-open");
+  shell?.classList.remove("sidebar-open");
   if (mobileActions) mobileActions.open = false;
-  navToggle?.setAttribute("aria-expanded", "false");
-  navToggle?.setAttribute("aria-label", "Open navigation and actions");
-  if (navToggle) {
-    navToggle.querySelector(".nav-toggle-label").textContent = "Menu";
-    navToggle.querySelector(".ui-icon").innerHTML =
-      '<path d="M4 7h16M4 12h16M4 17h16"/>';
-  }
 };
 navToggle?.addEventListener("click", () => {
-  const open = headerEl.classList.toggle("nav-open");
-  navToggle.setAttribute("aria-expanded", String(open));
-  navToggle.setAttribute(
-    "aria-label",
-    open ? "Close navigation" : "Open navigation",
-  );
-  navToggle.querySelector(".nav-toggle-label").textContent = open
-    ? "Close"
-    : "Menu";
-  navToggle.querySelector(".ui-icon").innerHTML = open
-    ? '<path d="M6 6l12 12M18 6 6 18"/>'
-    : '<path d="M4 7h16M4 12h16M4 17h16"/>';
+  const collapsed = shell.classList.toggle("sidebar-collapsed");
+  navToggle.setAttribute("aria-expanded", String(!collapsed));
+  navToggle.setAttribute("aria-label", collapsed ? "Expand navigation" : "Collapse navigation");
   requestAnimationFrame(syncNavIndicator);
 });
 window.addEventListener("resize", syncNavIndicator, { passive: true });
@@ -5264,6 +5266,22 @@ const home = () => {
   goView("mis");
   window.scrollTo({ top: 0, behavior: "smooth" });
 };
+const focusGlobalSearch = () => {
+  F.f = "all";
+  resetList();
+  closeNav();
+  const focus = () => requestAnimationFrame(() => $("#q")?.focus({ preventScroll: true }));
+  if (location.hash === "#/all" && V === "mis" && !routeCaseId) return focus();
+  window.addEventListener("hashchange", () => Promise.resolve(viewRenderPending).then(focus), { once: true });
+  goView("mis");
+};
+$("#global-search")?.addEventListener("click", focusGlobalSearch);
+document.addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    focusGlobalSearch();
+  }
+});
 document.querySelectorAll(".brand-link,.footer-home").forEach((link) =>
   link.addEventListener("click", (e) => {
     e.preventDefault();
@@ -5299,43 +5317,20 @@ $("#sel").addEventListener("click", (e) => {
   }
 });
 $("#imp").onclick = impXlsx;
+const settingsDialog = $("#settings-dialog");
+settingsDialog?.addEventListener("click", (event) => {
+  if (event.target.closest("button")) settingsDialog.close();
+}, true);
 $(".menu").addEventListener("click", () => {
   if (mobileActions) mobileActions.open = false;
   closeNav();
 });
 $("#add").onclick = () => form();
-$("#settings").onclick = settingsDlg;
+$("#settings").onclick = () => settingsDialog?.showModal();
+$("#company-lists").onclick = settingsDlg;
+$("#holidays").onclick = holDlg;
 $("#rules").onclick = rules;
 $("#bk").onclick = backup;
-$("#quick-dock")?.addEventListener("click", (e) => {
-  const b = e.target.closest("[data-dock]");
-  if (!b) return;
-  const a = b.dataset.dock;
-  if (a === "search") {
-    F.f = "all";
-    resetList();
-    closeNav();
-    const focus = () =>
-      requestAnimationFrame(() => {
-        const q = $("#q");
-        if (q) {
-          q.focus({ preventScroll: true });
-          q.scrollIntoView({ behavior: "smooth", block: "center" });
-        }
-      });
-    if (location.hash === "#/all" && !routeCaseId) {
-      if (V === "mis") focus();
-      else transitionView().then(focus);
-      return;
-    }
-    window.addEventListener(
-      "hashchange",
-      () => Promise.resolve(viewRenderPending).then(focus),
-      { once: true },
-    );
-    goView("mis");
-  } else if (a === "add") $("#add").click();
-});
 const themeNow = () =>
   document.documentElement.dataset.theme ||
   (window.matchMedia &&

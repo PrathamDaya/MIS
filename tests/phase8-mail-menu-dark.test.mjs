@@ -32,10 +32,11 @@ test("client email lists reach checklist and Outlook drafts as multiple recipien
   assert.match(app, /Separate multiple client email addresses with semicolons/);
 });
 
-test("sign in and sign out live inside the three-dot actions menu", () => {
-  const menu = html.match(/<div class="menu">([\s\S]*?)<\/div><\/details>/)?.[1] ?? "";
-  const headerBeforeMenu = html.match(/<header>([\s\S]*?)<div class="menu">/)?.[1] ?? "";
+test("sign in stays in the account menu while settings open from the top bar", () => {
+  const menu = html.match(/<div class="menu">([\s\S]*?)<\/div>\s*<\/details>/)?.[1] ?? "";
+  const headerBeforeMenu = html.match(/<header class="topbar">([\s\S]*?)<div class="menu">/)?.[1] ?? "";
   assert.match(menu, /id="auth-action" type="button"[\s\S]*?<span class="menu-label">Sign in<\/span><\/button>/);
+  assert.match(headerBeforeMenu, /id="settings"/);
   assert.doesNotMatch(headerBeforeMenu, /id="auth-action"/);
   assert.equal((html.match(/id="auth-action"/g) ?? []).length, 1);
 });
