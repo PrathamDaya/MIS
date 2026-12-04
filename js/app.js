@@ -1,3 +1,19 @@
+import { createStore } from "./state.js";
+import { askConfirm } from "./ui/dialog.js";
+import { toast } from "./ui/toast.js";
+import { updateView } from "./ui/table.js";
+import { matchesDateRange } from "./ui/filters.js";
+import { inAllCases } from "./views/all.js";
+import { inNcdCases } from "./views/ncd.js";
+import { inInsights } from "./views/insights.js";
+import { inCommittee } from "./views/committee.js";
+import { formatMailDates } from "./docs/mail.js";
+import { normalizePlaceholder } from "./docs/word.js";
+import { parseWorkbookDate } from "./docs/excel.js";
+import { createAuthClient } from "./db/auth.js";
+import { createSyncClient } from "./db/sync.js";
+import { same, findConflicts, merge3 } from "./db/merge-api.js";
+
 const $ = (s) => document.querySelector(s),
   esc = window.MISUI.escapeHTML;
 const UI_ICONS = {
@@ -17,89 +33,6 @@ const UI_ICONS = {
 };
 const uiIcon = (name) =>
   `<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${UI_ICONS[name] || ""}</svg>`;
-function askConfirm(message, options = {}) {
-  const dlg = $("#confirm-dialog"),
-    title = $("#confirm-title"),
-    copy = $("#confirm-message"),
-    groupsHost = $("#conflict-groups"),
-    cancel = $("#confirm-cancel"),
-    accept = $("#confirm-accept");
-  if (!dlg || dlg.open) return Promise.resolve(false);
-  title.textContent = options.title || "Confirm action";
-  copy.textContent = message || "";
-  groupsHost.replaceChildren();
-  cancel.textContent = options.cancelLabel || "Cancel";
-  accept.textContent = options.acceptLabel || "Continue";
-  if (options.conflicts) {
-    copy.hidden = true;
-    const grouped = new Map();
-    options.conflicts.forEach((item) => {
-      const id = item.id == null ? "__settings" : String(item.id),
-        entry = grouped.get(id) || { id, name: id === "__settings" ? "MIS settings" : item.name, fields: [] };
-      entry.fields.push(item.field);
-      grouped.set(id, entry);
-    });
-    grouped.forEach((entry, index) => {
-      const section = document.createElement("section"),
-        heading = document.createElement("h3"),
-        fields = document.createElement("p"),
-        choices = document.createElement("fieldset"),
-        legend = document.createElement("legend"),
-        groupName = `conflict-${index}`;
-      section.className = "conflict-group";
-      choices.dataset.groupId = entry.id;
-      heading.textContent = entry.name;
-      fields.textContent = `Changed fields: ${[...new Set(entry.fields)].join(", ")}`;
-      legend.textContent = "Choose which version to keep";
-      choices.append(legend);
-      [["local", "Keep mine"], ["remote", "Use database version"]].forEach(([value, label], i) => {
-        const control = document.createElement("input"),
-          text = document.createElement("span"),
-          line = document.createElement("label");
-        control.type = "radio";
-        control.name = groupName;
-        control.value = value;
-        control.checked = i === 0;
-        text.textContent = label;
-        line.append(control, text);
-        choices.append(line);
-      });
-      section.append(heading, fields, choices);
-      groupsHost.append(section);
-    });
-    accept.textContent = options.acceptLabel || "Merge changes";
-  } else copy.hidden = false;
-  return new Promise((resolve) => {
-    const finish = (value) => {
-      dlg.removeEventListener("close", onClose);
-      cancel.removeEventListener("click", onCancel);
-      accept.removeEventListener("click", onAccept);
-      copy.hidden = false;
-      resolve(value);
-    };
-    const onClose = () =>
-      finish(options.conflicts ? dlg._confirmResult || false : dlg.returnValue === "accept");
-    const onCancel = () => dlg.close("cancel");
-    const onAccept = () => {
-      dlg._confirmResult = options.conflicts
-        ? Object.fromEntries(
-            [...groupsHost.querySelectorAll("fieldset")].map((fieldset) => [
-              fieldset.dataset.groupId,
-              fieldset.querySelector('input[type="radio"]:checked')?.value || "local",
-            ]),
-          )
-        : true;
-      dlg.close("accept");
-    };
-    dlg.addEventListener("close", onClose, { once: true });
-    cancel.addEventListener("click", onCancel, { once: true });
-    accept.addEventListener("click", onAccept, { once: true });
-    dlg._confirmResult = null;
-    dlg.returnValue = "";
-    dlg.showModal();
-    (options.conflicts ? cancel : accept).focus();
-  });
-}
 const M = window.MISLogic;
 const templateRefs = () => ({
   documents: S.docTemplates || null,
@@ -206,25 +139,21 @@ const DEF = {
   },
   st: { "A4+": "A4", A4: "A4", D: "D" },
 };
-let S = { co: [], bk: [], map: DEF, inc: true },
-  V = "mis",
+const state = createStore({
+  S: { co: [], bk: [], map: DEF, inc: true },
+  F: {
+    q: "", an: [], gh: "", lpFrom: "", lpTo: "", f: "all", rs: "live", tr: false,
+    srt: "due", n: 120, start: 0, cols: {}, mobileFilters: false, moreTotals: false,
+  },
+  DB: {},
+});
+const S = state.ref("S"),
+  F = state.ref("F"),
+  DB = state.ref("DB");
+window.MISStore = state;
+let V = "mis",
   routeCaseId = null,
-  F = {
-    q: "",
-    an: [],
-    gh: "",
-    lpFrom: "",
-    lpTo: "",
-    f: "all",
-    rs: "live",
-    tr: false,
-    srt: "due",
-    n: 120,
-    start: 0,
-    cols: {},
-    mobileFilters: false,
-    moreTotals: false,
-  };
+  lastRenderView = "";
 const ROUTE_VIEW = {
     all: "mis",
     ncd: "ncd",
@@ -292,8 +221,11 @@ function applyRoute() {
 }
 let caseDataVersion = 0,
   searchIndexVersion = -1,
-  searchIndex = new Map(),
-  lastRenderView = "";
+  searchIndex = new Map();
+state.subscribe(({ paths }) => {
+  if (paths.some(([root, key]) => root === "S" && key === "co"))
+    searchIndexVersion = -1;
+});
 const resetList = () => {
   F.n = 120;
   F.start = 0;
@@ -387,40 +319,10 @@ function rebuildSearchIndex() {
   );
   searchIndexVersion = caseDataVersion;
 }
-const toast = (m, undo) => {
-  const t = $("#toast"),
-    isError =
-      /(?:could(?:n't| not)|couldn’t|unable|failed|error|unavailable|blocked|invalid|not found|can't|cannot|missing|denied)/i.test(
-        String(m),
-      );
-  t.replaceChildren(document.createTextNode(String(m)));
-  if (undo) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "toast-undo";
-    b.textContent = "Undo";
-    b.addEventListener(
-      "click",
-      () => {
-        clearTimeout(toast.t);
-        undo();
-      },
-      { once: true },
-    );
-    t.appendChild(b);
-  }
-  t.dataset.state = isError ? "error" : "success";
-  t.setAttribute("role", isError ? "alert" : "status");
-  t.setAttribute("aria-live", isError ? "assertive" : "polite");
-  t.setAttribute("aria-atomic", "true");
-  t.classList.add("on");
-  clearTimeout(toast.t);
-  toast.t = setTimeout(() => t.classList.remove("on"), 5000);
-};
 const cloneState = () => JSON.parse(JSON.stringify(S));
 const toastUndo = (message, before) =>
   toast(message, () => {
-    S = before;
+    state.replace("S", before);
     save();
     render();
     toast("Action undone");
@@ -565,17 +467,11 @@ const prDone = (c) => M.isPrDone(c),
 function list() {
   rebuildSearchIndex();
   let r = S.co.filter((c) => {
-    if (V === "ncd" && !M.viewMembership(c).includes("NCD")) return false;
+    if (V === "ncd" && !inNcdCases(c, M)) return false;
     if ((F.rs === "live" && c.tr) || (F.rs === "tr" && !c.tr)) return false;
     if (F.an.length && !F.an.includes(c.an)) return false;
     if (F.gh && c.gh !== F.gh) return false;
-    if (F.lpFrom && F.lpTo && F.lpFrom > F.lpTo) return false;
-    const lastPr = M.toISO(c.lp) || M.parseImportDate(c.lp);
-    if (
-      (F.lpFrom && (!lastPr || lastPr < F.lpFrom)) ||
-      (F.lpTo && (!lastPr || lastPr > F.lpTo))
-    )
-      return false;
+    if (!matchesDateRange(c.lp, F.lpFrom, F.lpTo, (value) => parseWorkbookDate(value, M))) return false;
     const o = over(c);
     if (F.f === "over" && !(o > 0)) return false;
     if (F.f === "soon" && !(o != null && o <= 0 && o >= -30)) return false;
@@ -611,9 +507,7 @@ function list() {
   return r;
 }
 function mis() {
-  const sc0 = S.co.filter((c) =>
-      M.viewMembership(c).includes(V === "ncd" ? "NCD" : "All"),
-    ),
+  const sc0 = S.co.filter((c) => V === "ncd" ? inNcdCases(c, M) : inAllCases(c, M)),
     act = sc0.filter((c) => !c.tr && !c.w),
     ov = act.filter((c) => over(c) > 0).length,
     so = act.filter((c) => {
@@ -719,7 +613,7 @@ function cmt() {
     .filter(
       (x) =>
         x.c &&
-        M.viewMembership({ ...x.c, inCommittee: true }).includes("Committee"),
+        inCommittee({ ...x.c, inCommittee: true }, M),
     );
   const opt = (arr, v) =>
     `<option value="">Auto (rule)</option><option value="-" ${v === "-" ? "selected" : ""}>None</option>${arr.map((g) => `<option value="${esc(g)}" ${v === g ? "selected" : ""}>${esc(g)}</option>`)}`;
@@ -960,69 +854,6 @@ function animateViewEntrance() {
       { duration: 0.2, ease: "easeOut", delay: m.stagger(0.018) },
     );
 }
-function nodeKey(n) {
-  if (n.nodeType !== 1) return "";
-  for (const k of ["id", "data-id", "data-b", "data-v", "data-f", "data-dock"])
-    if (n.hasAttribute(k)) return k + ":" + n.getAttribute(k);
-  return "";
-}
-function sameNode(a, b) {
-  return (
-    a.nodeType === b.nodeType && (a.nodeType !== 1 || a.tagName === b.tagName)
-  );
-}
-function morphChildren(a, b) {
-  const old = [...a.childNodes],
-    fresh = [...b.childNodes],
-    used = new Set(),
-    keyed = new Map();
-  old.forEach((n) => {
-    const k = nodeKey(n);
-    if (k) keyed.set(k, n);
-  });
-  const next = [];
-  for (const n of fresh) {
-    const k = nodeKey(n);
-    let match = k ? keyed.get(k) : null;
-    if (match && (!sameNode(match, n) || used.has(match))) match = null;
-    if (!match && !k)
-      match = old.find((x) => !used.has(x) && !nodeKey(x) && sameNode(x, n));
-    if (match) {
-      used.add(match);
-      next.push(morphNode(match, n));
-    } else next.push(n);
-  }
-  for (const n of old) if (!used.has(n) && n.parentNode === a) n.remove();
-  for (let i = 0; i < next.length; i++) {
-    const at = a.childNodes[i];
-    if (at !== next[i]) a.insertBefore(next[i], at || null);
-  }
-}
-function morphNode(a, b) {
-  if (!sameNode(a, b)) return b;
-  if (a.nodeType === 3 || a.nodeType === 8) {
-    if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue;
-    return a;
-  }
-  const attrs = new Map([...b.attributes].map((x) => [x.name, x.value]));
-  for (const x of [...a.attributes])
-    if (!attrs.has(x.name)) a.removeAttribute(x.name);
-  for (const [k, v] of attrs) if (a.getAttribute(k) !== v) a.setAttribute(k, v);
-  morphChildren(a, b);
-  if (a instanceof HTMLInputElement) {
-    if (a.type === "checkbox" || a.type === "radio") a.checked = b.checked;
-    else if (a !== document.activeElement) a.value = b.value;
-  }
-  if (a instanceof HTMLTextAreaElement && a !== document.activeElement)
-    a.value = b.value;
-  if (a instanceof HTMLSelectElement) a.value = b.value;
-  return a;
-}
-function updateView(host, html) {
-  const template = document.createElement("template");
-  template.innerHTML = html;
-  morphChildren(host, template.content);
-}
 document.addEventListener("mis-motion-ready", () => {
   syncNavIndicator();
   animateViewEntrance();
@@ -1140,21 +971,7 @@ const clean = (s) =>
 const PARTS = /^word\/(document|header\d*|footer\d*|footnotes|endnotes)\.xml$/,
   PH = /\{\s*\{\s*([^{}]*?)\s*\}\s*\}/g;
 function mailDates(c) {
-  const dates = ["m1", "r1", "r2"]
-    .map((k) => (c.ml && c.ml.d && c.ml.d[k]) || (c.md && c.md[k]) || "")
-    .filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x))
-    .sort();
-  const f = dates.map((x) =>
-    D0(x).toLocaleDateString("en-US", {
-      month: "long",
-      day: "2-digit",
-      year: "numeric",
-    }),
-  );
-  if (!f.length) return "–";
-  if (f.length === 1) return f[0];
-  if (f.length === 2) return f[0] + " and " + f[1];
-  return f.slice(0, -1).join(", ") + ", and " + f[f.length - 1];
+  return formatMailDates(c, D0);
 }
 function needsNoOutlook(cl, cs) {
   const ratings = [cl, cs].filter(Boolean);
@@ -1332,7 +1149,7 @@ function missingTemplatePlaceholders(b64) {
       PH.lastIndex = 0;
       while ((m = PH.exec(full))) {
         const name = m[1].replace(/\s+/g, " ").trim(),
-          key = name.toLowerCase();
+          key = normalizePlaceholder(m[1]);
         if (!TEMPLATE_FIELDS.has(key)) missing.add(name);
       }
     }
@@ -1977,10 +1794,10 @@ function backup() {
         if (!action) return;
         e.preventDefault();
         if (action === "x") return dlg.close();
-        const previous = S;
-        S = Object.assign({ co: [], bk: [], map: DEF, inc: true }, x, {
+        const previous = cloneState();
+        state.replace("S", Object.assign({ co: [], bk: [], map: DEF, inc: true }, x, {
           co: x.co,
-        });
+        }));
         DB.source = "bulk";
         try {
           await dbEnsure();
@@ -1996,7 +1813,7 @@ function backup() {
           render();
           toastUndo("Backup restored and saved to Supabase", previous);
         } catch (err) {
-          S = previous;
+          state.replace("S", previous);
           DB.source = "ui";
           render();
           toast("Restore was not saved: " + err.message);
@@ -2301,19 +2118,19 @@ async function impXlsx() {
     return;
   }
   if (!list.length) return toast("No companies found in that file");
-  const original = S,
+  const original = JSON.parse(JSON.stringify(S)),
     before = JSON.parse(JSON.stringify(S));
   let merged;
   try {
-    S = JSON.parse(JSON.stringify(S));
+    state.replace("S", JSON.parse(JSON.stringify(S)));
     mergeIn(list, "merge");
     merged = JSON.parse(JSON.stringify(S));
   } catch (e) {
-    S = original;
+    state.replace("S", original);
     toast("Couldn’t prepare the import: " + e.message);
     return;
   } finally {
-    S = original;
+    state.replace("S", original);
   }
   const beforeById = new Map(before.co.map((c) => [c.id, c])),
     fields = [
@@ -2409,8 +2226,8 @@ async function impXlsx() {
       const ids = new Set(next.co.map((c) => c.id));
       next.bk = next.bk.filter((x) => ids.has(x.id));
     }
-    const previous = S;
-    S = next;
+    const previous = cloneState();
+    state.replace("S", next);
     S.issues = list.issues || [];
     DB.source = "import";
     clearTimeout(xt);
@@ -2434,7 +2251,7 @@ async function impXlsx() {
         previous,
       );
     } catch (err) {
-      S = previous;
+      state.replace("S", previous);
       DB.source = "ui";
       clearTimeout(xt);
       render();
@@ -2449,7 +2266,7 @@ const bn = () => {
     : "";
 };
 function ins() {
-  const act = S.co.filter((c) => !c.tr && !c.w),
+  const act = S.co.filter((c) => inInsights(c, M) && !c.tr && !c.w),
     tot = act.reduce((a, c) => a + (c.a || 0), 0),
     n0 = act.length || 1,
     fm = (x) => Math.round(x).toLocaleString("en-IN"),
@@ -3355,7 +3172,7 @@ function bulkMail(ids) {
         );
     } catch (error) {
       console.error("MIS mail-file download failed", error);
-      S = before;
+      state.replace("S", before);
       dlg.close();
       render();
       return toast(
@@ -3408,7 +3225,7 @@ async function zipDue() {
     await out("Due mail drafts.zip", z.generate({ type: "uint8array" }));
   } catch (error) {
     console.error("MIS due-mail download failed", error);
-    S = before;
+    state.replace("S", before);
     render();
     return toast(
       "Could not download the .eml ZIP. Allow downloads for this site and try again",
@@ -3742,7 +3559,7 @@ function patchXlsx(buf, cos) {
 /* ---------- Database sync (Supabase): one shared, login-protected copy for every device ---------- */
 const DB_URL = "https://wpkowlgljmcfvusrmsea.supabase.co",
   DB_KEY = "sb_publishable_e6bAV65GDPmgdbUn2Ja-2Q__z2q-5bu";
-const DB = {
+state.replace("DB", {
   ver: 0,
   base: null,
   lock: null,
@@ -3765,7 +3582,7 @@ const DB = {
       return null;
     }
   },
-};
+});
 const dbSaveCfg = (c) => {
     try {
       localStorage.setItem("mis_db", JSON.stringify(c));
@@ -3909,7 +3726,7 @@ async function dbSignOut(idle = false) {
   if (!idle) toast("Signed out; cached case data was cleared");
 }
 function dbClearLocal() {
-  S = { co: [], bk: [], map: DEF, inc: true };
+  state.replace("S", { co: [], bk: [], map: DEF, inc: true });
   try {
     localStorage.removeItem("mis_v1");
   } catch (e) {}
@@ -3936,89 +3753,21 @@ function dbSessionLost() {
   updateAuthAction();
   toast("Your session expired. Sign in again to continue.");
 }
-async function dbWho(c) {
-  const r = await timedFetch(c.url + "/auth/v1/user", {
-    cache: "no-store",
-    headers: { apikey: c.key, Authorization: "Bearer " + c.at },
-  });
-  if (!r.ok) {
-    if (r.status === 401) dbSessionLost();
-    throw new Error("Could not verify the signed-in account");
-  }
-  const j = await r.json();
-  if (!j.id) throw new Error("Could not verify the signed-in account");
-  c.uid = j.id;
-  DB.uid = j.id;
-  dbSaveCfg(c);
-  return c;
-}
-async function dbAuth(c, grant, body) {
-  const r = await timedFetch(c.url + "/auth/v1/token?grant_type=" + grant, {
-    method: "POST",
-    headers: { apikey: c.key, "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) {
-    if (grant === "refresh_token") {
-      dbSessionLost();
-      throw new Error("Your session expired – sign in again to continue");
-    }
-    throw new Error(
-      grant === "password"
-        ? "Wrong email or password"
-        : "Signed out – please sign in again (Database sync)",
-    );
-  }
-  c.at = j.access_token;
-  c.rt = j.refresh_token;
-  c.exp = Date.now() + (j.expires_in || 3600) * 1000 - 60000;
-  c.uid = (j.user && j.user.id) || c.uid || null;
-  DB.uid = c.uid;
-  dbSaveCfg(c);
-  return c;
-}
-async function dbTok() {
-  let c = DB.cfg();
-  if (!c) throw new Error("Not connected");
-  if (!c.at || Date.now() > c.exp) {
-    if (!DB.lock)
-      DB.lock = dbAuth(c, "refresh_token", { refresh_token: c.rt }).finally(
-        () => {
-          DB.lock = null;
-        },
-      );
-    c = await DB.lock;
-  }
-  if (!c.uid) c = await dbWho(c);
-  DB.uid = c.uid;
-  return c;
-}
-async function dbReq(path, o) {
-  const c = await dbTok();
-  const r = await timedFetch(c.url + "/rest/v1/" + path, {
-    cache: "no-store",
-    ...o,
-    headers: {
-      apikey: c.key,
-      Authorization: "Bearer " + c.at,
-      "Content-Type": "application/json",
-      ...((o && o.headers) || {}),
-    },
-  });
-  if (!r.ok && r.status !== 409) {
-    let m = "";
-    try {
-      const j = await r.json();
-      m = j.message || j.hint || j.details || "";
-    } catch (e) {}
-    const err = new Error("Database " + r.status + (m ? " – " + m : ""));
-    err.status = r.status;
-    if (r.status === 401) dbSessionLost();
-    throw err;
-  }
-  return r;
-}
+const authClient = createAuthClient({
+    fetchWithTimeout: timedFetch,
+    getDatabase: () => DB,
+    onSessionLost: dbSessionLost,
+    saveConfig: dbSaveCfg,
+  }),
+  dbWho = (c) => authClient.who(c),
+  dbAuth = (c, grant, body) => authClient.authenticate(c, grant, body),
+  dbTok = () => authClient.token(),
+  syncClient = createSyncClient({
+    getAuth: dbTok,
+    fetchWithTimeout: timedFetch,
+    onUnauthorized: dbSessionLost,
+  }),
+  dbReq = (path, options) => syncClient.request(path, options);
 const templateStorage = window.MISDBTemplates.create({
   getAuth: async () => {
     const c = await dbTok();
@@ -4099,14 +3848,11 @@ async function dbEnsure() {
   }
   return c;
 }
-const dbFilter = () => "owner_id=eq." + encodeURIComponent(DB.uid);
+const dbFilter = () => syncClient.ownerFilter(DB.uid);
 const dbRow = async (sel) =>
   (
     await (await dbReq("mis_state?" + dbFilter() + "&select=" + sel)).json()
   )[0] || null;
-const same = window.MISMerge.same,
-  findConflicts = window.MISMerge.findConflicts,
-  merge3 = window.MISMerge.merge3;
 const dbApply = (d) => {
   const localAssets = currentTemplateAssets(),
     previousRef = S.templateRef || "",
@@ -4120,7 +3866,7 @@ const dbApply = (d) => {
     if (!d.mail || !Object.prototype.hasOwnProperty.call(d.mail, field))
       mail[field] = localAssets.mail[field];
   if (Object.keys(mail).length) next.mail = mail;
-  S = next;
+  state.replace("S", next);
   if (previousRef !== (S.templateRef || "")) {
     DB.templatesReady = false;
     DB.templateRefs = null;
@@ -5455,13 +5201,8 @@ app.addEventListener("input", (e) => {
       F.cols[k] = v.trim().toLowerCase();
       if (k === "status" && F.cols[k]) F.rs = "all";
       resetList();
-      const p = t.type === "search" ? t.selectionStart : null;
+      // The keyed morph retains this focused filter and its caret in place.
       render();
-      const q = app.querySelector(`[data-col-filter="${k}"]`);
-      if (q) {
-        q.focus();
-        if (p !== null) q.setSelectionRange(p, p);
-      }
     }, 180);
     return;
   }
@@ -5472,13 +5213,8 @@ app.addEventListener("input", (e) => {
   qt = setTimeout(() => {
     F[id === "dq" ? "dq" : "q"] = v.trim().toLowerCase();
     resetList();
-    const p = t.selectionStart;
+    // The keyed morph keeps the active input; no focus/caret restoration pass.
     render();
-    const q = $("#" + id);
-    if (q) {
-      q.focus();
-      q.setSelectionRange(p, p);
-    }
   }, 120);
 });
 const headerEl = document.querySelector("header"),

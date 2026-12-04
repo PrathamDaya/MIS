@@ -62,6 +62,6 @@ test("owner-only Storage policies cover all operations and legacy sync paths are
 
   const app = read("js/app.js");
   assert.doesNotMatch(app, /id=eq\.main|ownerMode|ownerChecked|\bconfirm\s*\(/);
-  assert.match(app, /owner_id=eq\." \+ encodeURIComponent\(DB\.uid\)/);
+  assert.match(read("js/db/sync.js"), /owner_id=eq\."\s*\+\s*encodeURIComponent\(ownerId\)/);
   assert.match(read("index.html"), /id="confirm-dialog"/);
 });

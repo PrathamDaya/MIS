@@ -7,12 +7,24 @@ const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const indexPath = resolve(root, "index.html");
 const html = readFileSync(indexPath, "utf8");
 let stampedCount = 0;
+const assetHash = (url, base = root) => {
+  const file = resolve(base, ...url.split("?", 1)[0].split("/"));
+  if (file !== root && !file.startsWith(root + sep)) throw new Error("Asset path leaves the repository: " + url);
+  return createHash("sha256").update(readFileSync(file)).digest("hex").slice(0, 8);
+};
+
+const stylesheetPath = resolve(root, "css/style.css");
+const stylesheet = readFileSync(stylesheetPath, "utf8");
+const stampedStylesheet = stylesheet.replace(/(@import\s+url\(")([^"]+?)(?:\?v=[^\"]*)?("\)\s+layer\(mis\);)/g, (full, prefix, url, suffix) => {
+  const hash = assetHash(url, resolve(root, "css"));
+  stampedCount++;
+  return prefix + url + "?v=" + hash + suffix;
+});
+if (stampedStylesheet !== stylesheet) writeFileSync(stylesheetPath, stampedStylesheet, "utf8");
 
 const stamped = html.replace(/((?:href|src)=")([^"]+)\?v=[^"]*(")/g, (full, prefix, url, suffix) => {
   if (/^(?:[a-z][a-z\d+.-]*:)?\/\//i.test(url)) return full;
-  const file = resolve(root, ...url.split("/"));
-  if (file !== root && !file.startsWith(root + sep)) throw new Error("Asset path leaves the repository: " + url);
-  const hash = createHash("sha256").update(readFileSync(file)).digest("hex").slice(0, 8);
+  const hash = assetHash(url);
   stampedCount++;
   return prefix + url + "?v=" + hash + suffix;
 });

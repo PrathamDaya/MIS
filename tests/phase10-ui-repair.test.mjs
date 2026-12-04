@@ -4,11 +4,12 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertAssetVersionHashes } from "./helpers/asset-versions.mjs";
+import { readStyles } from "./helpers/css-source.mjs";
 import { compactCss, compactSource } from "./helpers/source-text.cjs";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const app = compactSource(readFileSync(resolve(root, "js/app.js"), "utf8"));
-const css = compactCss(readFileSync(resolve(root, "css/style.css"), "utf8"));
+const css = compactCss(readStyles(root));
 const html = readFileSync(resolve(root, "index.html"), "utf8");
 
 test("account controls are unique and the quick dock has no duplicate settings actions", () => {

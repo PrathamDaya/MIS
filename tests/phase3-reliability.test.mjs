@@ -20,9 +20,11 @@ test("MIS search uses a precomputed index and responds after 120 ms", () => {
 
 test("MIS keeps keyed case rows and caps large result windows at 300", () => {
   const app = read("js/app.js");
-  assert.match(app, /function nodeKey\(/);
-  assert.match(app, /function morphChildren\(/);
-  assert.match(app, /function updateView\(/);
+  const table = read("js/ui/table.js");
+  assert.match(table, /function nodeKey\(/);
+  assert.match(table, /function morphChildren\(/);
+  assert.match(table, /function updateView\(/);
+  assert.match(app, /import\{updateView\}from"\.\/ui\/table\.js"/);
   assert.match(app, /L\.length>300\?L\.slice\(F\.start/);
   assert.match(app, /\(?F\.start\)?\+300/);
   assert.match(app, /id="window-next"/);
