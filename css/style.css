@@ -900,3 +900,5 @@ header .header-actions .menu{z-index:40}
   header #add{font-size:13px}
 }
 @media(prefers-reduced-motion:reduce){header .more>.menu{animation:none!important}}
+.mail-date-row{display:grid;grid-template-columns:minmax(0,1fr) 170px minmax(245px,auto);gap:8px;align-items:center}.mail-actions{display:flex;gap:8px;flex-wrap:wrap}.mail-actions .btn{white-space:nowrap}.mail-actions .btn:disabled{opacity:.55;cursor:not-allowed}
+@media(max-width:760px){.mail-date-row{grid-template-columns:minmax(0,1fr) minmax(140px,auto)}.mail-actions{grid-column:1/-1}.mail-actions .btn{flex:1}}
