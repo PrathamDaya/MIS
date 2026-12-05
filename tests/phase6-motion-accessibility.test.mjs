@@ -3,13 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { assertAssetVersionHashes } from "./helpers/asset-versions.mjs";
-import { compactCss, compactSource } from "./helpers/source-text.cjs";
-import { readStyles } from "./helpers/css-source.mjs";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const app = compactSource(readFileSync(resolve(root, "js/app.js"), "utf8"));
-const css = compactCss(readStyles(root));
+const app = readFileSync(resolve(root, "js/app.js"), "utf8");
+const css = readFileSync(resolve(root, "css/style.css"), "utf8");
 const html = readFileSync(resolve(root, "index.html"), "utf8");
 const vars = block => Object.fromEntries([...block.matchAll(/--([\w-]+):([^;]+);/g)].map(([, key, value]) => [key, value.trim()]));
 const light = vars(css.match(/^:root\{([^}]+)\}/m)?.[1] ?? "");
@@ -29,7 +26,7 @@ test("view transitions use short motion and leave case rows still for fast scann
   assert.match(app, /document\.startViewTransition\(update\)/);
   assert.match(app, /function transitionView\(\)[\s\S]*?update\(\);/);
   assert.match(app, /duration:280,easing:"cubic-bezier\(\.2,1\.25,\.4,1\)"/);
-  assert.match(app, /duration:(?:0)?\.2,ease:"easeOut"/);
+  assert.match(app, /duration:\.2,ease:"easeOut"/);
   assert.doesNotMatch(app, /Array\.from\(view\.querySelectorAll\("tbody tr\.r"\)\)/);
   assert.match(css, /::view-transition-new\(mis-app\)\{animation:mis-view-in \.24s/);
   assert.match(css, /@keyframes mis-view-in\{from\{opacity:0;transform:translateY\(12px\)\}\}/);
@@ -57,11 +54,10 @@ test("phone layouts use deadline cards, 44px controls, and no page-level horizon
 });
 
 test("reduced motion disables animations and primary button text stays legible in both themes", () => {
-  assertAssetVersionHashes(root);
   assert.match(css, /prefers-reduced-motion:reduce\)\{\s*\*,\*::before,\*::after\{animation:none!important;transition:none!important;scroll-behavior:auto!important\}/);
   assert.match(css, /:root\[data-theme=dark\] \.btn\.p\{background:var\(--acc\);border-color:var\(--acc\);color:#0e1116\}/);
   assert.match(css, /:root\[data-theme=dark\] #sel \.btn\.p\{color:#0e1116\}/);
-
+  assert.match(html, /css\/style\.css\?v=20261107-4/);
 });
 
 test("key text, status, and accent pairs meet WCAG AA contrast in both themes", () => {

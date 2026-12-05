@@ -1,105 +1,32 @@
-<!doctype html>
-<html lang="en" data-theme="light">
-  <head>
-    <meta charset="UTF-8" />
-    <meta
-      http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://wpkowlgljmcfvusrmsea.supabase.co wss://wpkowlgljmcfvusrmsea.supabase.co; form-action 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'"
-    />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="robots" content="noindex,nofollow" />
-    <meta
-      name="description"
-      content="Internal MIS tracker for rating cases, analysts, PR dates, committee work and post-committee deadlines. Case data is loaded from the secured database after sign-in."
-    />
-    <title>All cases | Pratham MIS Tracker</title>
-    <link rel="icon" href="assets/favicon.svg?v=dccfc677" type="image/svg+xml" />
-    <link rel="stylesheet" href="css/style.css?v=5322dec3" />
-  </head>
-  <body>
-    <div class="app-shell">
-      <aside class="sidebar" id="sidebar" aria-label="MIS workspace navigation">
-        <a class="sidebar-brand" href="./" aria-label="Pratham MIS Tracker, go to All cases">
-          <span class="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 40 40"><path d="M10 29V11h5l5 8 5-8h5v18h-5V20l-5 8-5-8v9z" /></svg>
-          </span>
-          <span class="sidebar-brand-copy"><strong>Pratham MIS</strong><small>Rating workspace</small></span>
-        </a>
-        <div class="sidebar-section-label">WORKSPACE</div>
-        <nav id="primary-nav" aria-label="Primary navigation">
-          <span class="nav-indicator" aria-hidden="true"></span>
-          <button data-v="mis" class="on" aria-current="page" aria-label="All cases">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M8 9h8M8 13h8M8 17h4" /></svg><span>All cases</span>
-          </button>
-          <button data-v="ncd" aria-current="false" aria-label="NCD">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5m0 14h16M8 15l3-4 3 2 5-7" /></svg><span>NCD</span><span id="nc" class="tag ac" hidden>0</span>
-          </button>
-          <button data-v="ins" aria-current="false" aria-label="Insights">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5m0 14h16M8 15l3-4 3 2 5-7" /><circle cx="8" cy="15" r="1" /><circle cx="14" cy="13" r="1" /><circle cx="19" cy="6" r="1" /></svg><span>Insights</span>
-          </button>
-          <button data-v="dl" aria-current="false" aria-label="Deadlines">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l3 2M5 3 2 6m17-3 3 3" /></svg><span>Deadlines</span><span id="dc" class="tag bad" hidden>0</span>
-          </button>
-          <button data-v="cmt" aria-current="false" aria-label="Committee">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6" /><circle cx="12" cy="12" r="9" /></svg><span>Committee</span><span id="bc" class="tag ac" hidden>0</span>
-          </button>
-        </nav>
-        <div class="sidebar-foot"><span class="sidebar-foot-dot" aria-hidden="true"></span><span>Private analyst workspace</span></div>
-      </aside>
+<!DOCTYPE html>
+<html lang="en" data-theme="light"><head><meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://wpkowlgljmcfvusrmsea.supabase.co wss://wpkowlgljmcfvusrmsea.supabase.co; form-action 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="description" content="Internal MIS tracker for rating cases, analysts, PR dates, committee work and post-committee deadlines. Case data is loaded from the secured database after sign-in.">
+<title>All cases | Pratham MIS Tracker</title>
+<link rel="icon" href="assets/favicon.svg?v=20261107-2" type="image/svg+xml">
 
-      <div class="workspace">
-        <header class="topbar">
-          <div class="topbar-heading">
-            <button class="btn sidebar-toggle" id="nav-toggle" type="button" aria-expanded="true" aria-controls="sidebar" aria-label="Collapse navigation">
-              <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
-            </button>
-            <div class="topbar-title"><strong>Pratham MIS Tracker</strong><small id="today"></small></div>
-          </div>
-          <div class="header-actions">
-            <button class="btn search-trigger" id="global-search" type="button" aria-label="Search cases (Control or Command plus K)">
-              <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3" /><path d="m15.5 15.5 4.2 4.2" /></svg><span>Search cases</span><kbd>⌘ K</kbd>
-            </button>
-            <button class="btn p" id="add" type="button"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg><span class="button-label">Add company</span></button>
-            <button class="btn settings-trigger" id="settings" type="button" aria-label="Open settings" title="Settings">
-              <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="m19 13.5 1.4 1.1-1.8 3.1-1.7-.6a7 7 0 0 1-1.6.9l-.3 1.8h-3.6l-.3-1.8a7 7 0 0 1-1.6-.9l-1.7.6-1.8-3.1 1.4-1.1a7 7 0 0 1 0-1.9L6 10.5l1.8-3.1 1.7.6a7 7 0 0 1 1.6-.9l.3-1.8H15l.3 1.8a7 7 0 0 1 1.6.9l1.7-.6 1.8 3.1-1.4 1.1a7 7 0 0 1 0 1.9Z" /></svg>
-            </button>
-            <span class="sync-status" id="sync-status" role="status" aria-live="polite">Signed out</span>
-            <button class="btn sync-retry" id="sync-retry" type="button" hidden>Retry</button>
-            <details class="more" id="mobile-actions">
-              <summary class="btn avatar-trigger" aria-label="Account menu" data-s="o"><span class="profile-avatar" aria-hidden="true">P</span></summary>
-              <div class="menu">
-                <div class="profile-card"><span class="profile-avatar" aria-hidden="true">P</span><span class="profile-copy"><strong>Pratham MIS</strong><small>Analyst workspace</small></span></div>
-                <span class="menu-divider" aria-hidden="true"></span>
-                <button id="auth-action" type="button" aria-label="Sign in"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3" /><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6" /></svg><span class="menu-label">Sign in</span></button>
-                <button id="th" class="theme-toggle" type="button" aria-label="Switch theme" aria-pressed="false"><span class="theme-switch-track" aria-hidden="true"><span class="theme-switch-knob"></span></span><span class="theme-toggle-label">Switch theme</span></button>
-              </div>
-            </details>
-          </div>
-        </header>
-
-        <main id="app"><p class="mut" style="padding:24px">Loading…</p></main>
-        <footer class="site-footer"><span>© <span id="copyright-year"></span> Pratham MIS Tracker</span><div class="footer-links"><a class="footer-home" href="./">All cases</a><a href="https://www.infomerics.com/ratings/recent-ratings" target="_blank" rel="noopener noreferrer">Infomerics ratings</a></div></footer>
-      </div>
-    </div>
-
-    <div id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
-    <div id="sel" hidden></div>
-    <dialog id="dlg"></dialog>
-    <dialog id="settings-dialog" class="settings-dialog" aria-labelledby="settings-title">
-      <div class="dh" id="settings-title">Settings</div>
-      <div class="db settings-sections">
-        <section><h3>Portfolio data</h3><p>Import, export or make a local backup of your cases.</p><div class="settings-actions"><button class="btn" id="imp" type="button">Import Excel</button><button class="btn" id="xs" type="button">Export Portfolio template…</button><button class="btn" id="bk" type="button">Backup &amp; restore</button></div></section>
-        <section><h3>Case setup</h3><p>Manage the lists and rules used by case forms and deadlines.</p><div class="settings-actions"><button class="btn" id="company-lists" type="button">Company lists</button><button class="btn" id="rules" type="button">Rating rules</button><button class="btn" id="holidays" type="button">Holidays &amp; working days</button></div></section>
-        <section><h3>Account sync</h3><p>Review your sign-in and sync connection.</p><button class="btn" id="dbs" type="button">Account sync status…</button></section>
-      </div>
-      <div class="df"><button class="btn" type="button" value="cancel">Done</button></div>
-    </dialog>
-    <dialog id="confirm-dialog" class="confirm-dialog" aria-labelledby="confirm-title"><div class="dh" id="confirm-title">Confirm action</div><div class="db"><p id="confirm-message"></p><div id="conflict-groups"></div></div><div class="df"><button class="btn" id="confirm-cancel" type="button">Cancel</button><button class="btn p" id="confirm-accept" type="button">Continue</button></div></dialog>
-    <input type="file" id="fi" hidden />
-    <script type="module" src="js/motion-setup.js?v=9a7cb341"></script>
-    <script src="js/logic.js?v=f56cb77f"></script>
-    <script src="js/db/templates.js?v=9582947d"></script>
-    <script src="js/ui/security.js?v=5704935c"></script>
-    <script type="module" src="js/main.js?v=60a588c3"></script>
-  </body>
+<link rel="stylesheet" href="css/style.css?v=20261107-4">
+<script src="js/vendor/pizzip.min.js"></script>
+</head>
+<body>
+<header><h1><a class="brand-link" href="./" aria-label="Pratham MIS Tracker, go to All cases"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 40 40"><path d="M10 29V11h5l5 8 5-8h5v18h-5V20l-5 8-5-8v9z"/></svg></span><span>Pratham MIS Tracker</span></a><small id="today"></small></h1>
+<button class="btn mobile-nav-toggle" id="nav-toggle" type="button" aria-expanded="false" aria-controls="primary-nav" aria-label="Open navigation"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span class="nav-toggle-label">Menu</span></button>
+<nav id="primary-nav" aria-label="Primary navigation"><span class="nav-indicator" aria-hidden="true"></span><button data-v="mis" class="on" aria-current="page">All cases</button><button data-v="ncd" aria-current="false">NCD <span id="nc" class="tag ac" hidden>0</span></button><button data-v="ins" aria-current="false">Insights</button><button data-v="dl" aria-current="false">Deadlines <span id="dc" class="tag bad" hidden>0</span></button><button data-v="cmt" aria-current="false">Committee <span id="bc" class="tag ac" hidden>0</span></button></nav>
+<div class="header-actions"><button class="btn p" id="add"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="button-label">Add company</span></button><span class="sync-status" id="sync-status" role="status" aria-live="polite">Signed out</span><button class="btn sync-retry" id="sync-retry" type="button" hidden>Retry</button><details class="more" id="mobile-actions"><summary class="btn" aria-label="More actions" data-s="o"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></summary><div class="menu"><div class="profile-card"><span class="profile-avatar" aria-hidden="true">M</span><span class="profile-copy"><strong>Pratham MIS</strong><small id="profile-status">Not signed in</small></span></div><span class="menu-divider" aria-hidden="true"></span><button id="auth-action" type="button" aria-label="Sign in"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6"/></svg><span class="menu-label">Sign in</span></button><button id="xs" title="Choose your Portfolio workbook and download a formatted export"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 17v4h14v-4"/></svg><span class="menu-label">Export Portfolio template…</span></button><button id="dbs" type="button"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12v7c0 1.7 3.6 3 8 3 1.4 0 2.8-.2 4-.5"/></svg><span class="menu-label">Database sync…</span></button><button id="imp"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-5 5 5-5 5 5M5 17v4h14v-4"/></svg><span class="menu-label">Import Excel</span></button><button id="bk"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 17v4h14v-4"/></svg><span class="menu-label">Backup &amp; restore</span></button><button id="settings"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.6a8 8 0 0 1-1.6.9l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.6-.9l-1.7.6-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.9l-1.4-1.1 1.4-2.4 1.7.6a8 8 0 0 1 1.6-.9l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.6.9l1.7-.6 1.4 2.4-1.4 1.1a7 7 0 0 1-.1 1.8Z"/></svg><span class="menu-label">Settings · company lists</span></button><button id="rules"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19V5M5 19h15M8 15l3-4 3 2 5-7"/></svg><span class="menu-label">Rating rules</span></button><button id="th" class="btn theme-toggle" type="button" aria-label="Switch to light mode" aria-pressed="false"><span class="theme-switch-track" aria-hidden="true"><span class="theme-switch-knob"></span></span><span class="theme-toggle-label">Switch to light mode</span></button></div></details></div></header>
+<aside class="quick-dock" id="quick-dock" aria-label="Quick actions">
+<button class="dock__btn" type="button" data-dock="search" aria-label="Find a case"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3"></circle><path d="m15.5 15.5 4.2 4.2"></path></svg><span class="dock__tip">Find a case</span></button>
+<button class="dock__btn" type="button" data-dock="add" aria-label="Add company"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg><span class="dock__tip">Add company</span></button>
+</aside>
+<main id="app"><p class="mut" style="padding:24px">Loading…</p></main>
+<footer class="site-footer"><span>© <span id="copyright-year"></span> Pratham MIS Tracker</span><div class="footer-links"><a class="footer-home" href="./">All cases</a><a href="https://www.infomerics.com/ratings/recent-ratings" target="_blank" rel="noopener noreferrer">Infomerics ratings</a></div></footer>
+<div id="toast" role="status" aria-live="polite" aria-atomic="true"></div><div id="sel" hidden=""></div>
+<dialog id="dlg"></dialog><input type="file" id="fi" hidden="">
+<script type="module" src="js/motion-setup.js?v=20261104-2"></script>
+<script src="js/logic.js?v=20261124-2"></script>
+<script src="js/app.js?v=20261202-5"></script>
+</body>
 </html>
+
+

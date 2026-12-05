@@ -3,22 +3,17 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { assertAssetVersionHashes } from "./helpers/asset-versions.mjs";
-import { compactCss, compactSource } from "./helpers/source-text.cjs";
-import { readStyles } from "./helpers/css-source.mjs";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const app = compactSource(readFileSync(resolve(root, "js/app.js"), "utf8"));
-const css = compactCss(readStyles(root));
+const app = readFileSync(resolve(root, "js/app.js"), "utf8");
+const css = readFileSync(resolve(root, "css/style.css"), "utf8");
 const html = readFileSync(resolve(root, "index.html"), "utf8");
 
-test("global search focuses the live field and avoids rerendering its current route", () => {
+test("Find a case focuses the live search without rerendering the current route", () => {
   assert.match(app, /let viewRenderPending=Promise\.resolve\(\)/);
   assert.match(app, /transition\.updateCallbackDone/);
-  assert.match(app, /location\.hash==="#\/all"&&V==="mis"&&!routeCaseId\)return focus\(\)/);
+  assert.match(app, /location\.hash==="#\/all"&&!routeCaseId\)\{if\(V==="mis"\)focus\(\)/);
   assert.match(app, /hashchange",\(\)=>Promise\.resolve\(viewRenderPending\)\.then\(focus\)/);
-  assert.match(html, /id="global-search"[^>]*Search cases/);
-  assert.match(app, /event\.key\.toLowerCase\(\)==="k"\)\{event\.preventDefault\(\);focusGlobalSearch\(\)/);
   assert.match(app, /searchText=v=>String\(v\?\?""\)\.toLowerCase\(\)\.normalize\("NFD"\)[\s\S]*?replace\(\/\[\^a-z0-9\]\+\/g," "\)/);
 });
 
@@ -40,7 +35,6 @@ test("login shows progress immediately and cold loads state in one response afte
 });
 
 test("asset versions refresh the fixed table and search handler", () => {
-  assertAssetVersionHashes(root);
-
-
+  assert.match(html, /css\/style\.css\?v=20261107-4/);
+  assert.match(html, /js\/app\.js\?v=20261107-2/);
 });

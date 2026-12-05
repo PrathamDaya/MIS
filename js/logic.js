@@ -218,14 +218,5 @@
     return parseEmailAddresses(value).join("; ");
   }
 
-
-  function parseEml(raw){
- const split=s=>{const i=s.search(/\r?\n\r?\n/);return i<0?[s,""]:[s.slice(0,i),s.slice(i).replace(/^\r?\n/,"")]},head=s=>{const h={};s.replace(/\r?\n[ \t]+/g," ").split(/\r?\n/).forEach(l=>{const i=l.indexOf(":");if(i>0)h[l.slice(0,i).toLowerCase()]=l.slice(i+1).trim()});return h},decode=s=>{const b=s.replace(/=\r?\n/g,"").replace(/=([\da-f]{2})/gi,(_,x)=>String.fromCharCode(parseInt(x,16)));return new TextDecoder("windows-1252").decode(Uint8Array.from(b,c=>c.charCodeAt(0)))};
- const parts=(s,out=[])=>{const [hs,body]=split(s),h=head(hs),ct=h["content-type"]||"text/plain",boundary=ct.match(/boundary="?([^";]+)"?/i)?.[1];if(boundary){body.split("--"+boundary).slice(1).forEach(p=>{if(!p.startsWith("--"))parts(p.replace(/^\r?\n/,"").replace(/\r?\n$/, ""),out)});return out}const enc=h["content-transfer-encoding"]?.toLowerCase(),bytes=enc==="base64"?Uint8Array.from(atob(body.replace(/\s/g,"")),c=>c.charCodeAt(0)):null,filename=h["content-disposition"]?.match(/filename\*?=(?:UTF-8|\")?([^\";\r\n]+)/i)?.[1]||ct.match(/name="?([^";]+)"?/i)?.[1],cid=h["content-id"]?.replace(/[<>]/g,"");out.push({type:ct.split(";")[0].toLowerCase(),text:enc==="quoted-printable"?decode(body):bytes?new TextDecoder("utf-8").decode(bytes):body,bytes,filename,cid,disposition:h["content-disposition"]||""});return out};
- const [rawHeaders]=split(raw),headers=head(rawHeaders),p=parts(raw),getHeader=n=>{const v=headers[n]||"",m=v.match(/^=\?([^?]+)\?([bq])\?([^?]*)\?=$/i);if(!m)return v;try{return m[2].toLowerCase()==="b"?new TextDecoder(m[1]).decode(Uint8Array.from(atob(m[3]),c=>c.charCodeAt(0))):decode(m[3].replace(/_/g," "))}catch{return v}};
- let html=p.find(x=>x.type==="text/html")?.text||"",text=p.find(x=>x.type==="text/plain")?.text||html.replace(/<br\s*\/?\s*>/gi,"\n").replace(/<[^>]+>/g,"");for(const x of p){if(x.cid&&x.bytes)html=html.replace(new RegExp("cid:"+x.cid.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"),"gi"),"data:"+x.type+";base64,"+btoa(String.fromCharCode(...x.bytes)))}
- const att=p.find(x=>x.filename&&x.bytes&&/attachment/i.test(x.disposition));return{from:getHeader("from"),cc:getHeader("cc"),subj:getHeader("subject"),html,text,att:att?{name:att.filename,type:att.type,b64:btoa(String.fromCharCode(...att.bytes))}:null};
-}
-
-  return Object.freeze({ toISO, dateFromISO, parseImportDate, todayInTimezone, isWorkingDay, addWorkingDays, workingDaysBetween, addCalendarYears, isPrPending, isDeadlinePending, staggerMailDates, isPrDone, committeeDateForDisplay, deadlines, deadlineStatus, viewMembership, formatDate, parseEmailAddresses, isValidEmailList, formatEmailHeader, formatOutlookRecipients, parseEml });
+  return Object.freeze({ toISO, dateFromISO, parseImportDate, todayInTimezone, isWorkingDay, addWorkingDays, workingDaysBetween, addCalendarYears, isPrPending, isDeadlinePending, staggerMailDates, isPrDone, committeeDateForDisplay, deadlines, deadlineStatus, viewMembership, formatDate, parseEmailAddresses, isValidEmailList, formatEmailHeader, formatOutlookRecipients });
 });

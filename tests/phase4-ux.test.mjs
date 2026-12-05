@@ -3,10 +3,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { compactSource } from "./helpers/source-text.cjs";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const app = compactSource(readFileSync(resolve(root, "js/app.js"), "utf8"));
+const app = readFileSync(resolve(root, "js/app.js"), "utf8");
 
 test("PR completion comes from recorded dates, not a saved done flag", () => {
   assert.match(app, /const prDone=c=>M\.isPrDone\(c\)/);

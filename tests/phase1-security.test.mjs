@@ -3,13 +3,9 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { compactCss, compactSource } from "./helpers/source-text.cjs";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const read = (name) => {
-  const content = readFileSync(join(root, name), "utf8");
-  return name.endsWith(".css") ? compactCss(content) : name.endsWith(".js") ? compactSource(content) : content;
-};
+const read = (name) => readFileSync(join(root, name), "utf8");
 
 test("the static page gates case views behind Supabase Auth and has no CDN scripts", () => {
   const html = read("index.html");

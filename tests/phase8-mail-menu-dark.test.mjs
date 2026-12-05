@@ -3,13 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { assertAssetVersionHashes } from "./helpers/asset-versions.mjs";
-import { compactCss, compactSource } from "./helpers/source-text.cjs";
-import { readStyles } from "./helpers/css-source.mjs";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const app = compactSource(readFileSync(resolve(root, "js/app.js"), "utf8"));
-const css = compactCss(readStyles(root));
+const app = readFileSync(resolve(root, "js/app.js"), "utf8");
+const css = readFileSync(resolve(root, "css/style.css"), "utf8");
 const html = readFileSync(resolve(root, "index.html"), "utf8");
 const darkBlock = css.match(/^:root\[data-theme=dark\]\{([^}]+)\}/m)?.[1] ?? "";
 const darkVars = Object.fromEntries([...darkBlock.matchAll(/--([\w-]+):([^;]+);/g)].map(([, key, value]) => [key, value.trim()]));
@@ -32,11 +29,10 @@ test("client email lists reach checklist and Outlook drafts as multiple recipien
   assert.match(app, /Separate multiple client email addresses with semicolons/);
 });
 
-test("sign in stays in the account menu while settings open from the top bar", () => {
-  const menu = html.match(/<div class="menu">([\s\S]*?)<\/div>\s*<\/details>/)?.[1] ?? "";
-  const headerBeforeMenu = html.match(/<header class="topbar">([\s\S]*?)<div class="menu">/)?.[1] ?? "";
+test("sign in and sign out live inside the three-dot actions menu", () => {
+  const menu = html.match(/<div class="menu">([\s\S]*?)<\/div><\/details>/)?.[1] ?? "";
+  const headerBeforeMenu = html.match(/<header>([\s\S]*?)<div class="menu">/)?.[1] ?? "";
   assert.match(menu, /id="auth-action" type="button"[\s\S]*?<span class="menu-label">Sign in<\/span><\/button>/);
-  assert.match(headerBeforeMenu, /id="settings"/);
   assert.doesNotMatch(headerBeforeMenu, /id="auth-action"/);
   assert.equal((html.match(/id="auth-action"/g) ?? []).length, 1);
 });
@@ -50,8 +46,7 @@ test("dark mode preserves readable KPI, header and sign-in button text", () => {
 });
 
 test("asset cache versions include the email helpers and dark-mode fixes", () => {
-  assertAssetVersionHashes(root);
-
-
-
+  assert.match(html, /css\/style\.css\?v=20261107-4/);
+  assert.match(html, /js\/logic\.js\?v=20261105-1/);
+  assert.match(html, /js\/app\.js\?v=20261107-2/);
 });
