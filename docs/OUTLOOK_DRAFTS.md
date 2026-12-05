@@ -6,9 +6,19 @@ In an individual case's **Mails** window, use **Create schedule script** for a f
 
 Bulk mail applies one mail date per type to all selected cases and saves those dates in the MIS. When you create all three mails, a blank or same-day Reminder 1 is scheduled 7 days after the checklist, and a blank or same-day Reminder 2 is scheduled 7 days after Reminder 1. Later reminder dates you enter are kept. EML files remain editable drafts and are not scheduled for delivery.
 
+## Send one batch for many cases
+
+On **All cases**, apply your filters, then select the checkbox in the first table column header to select all matching cases. Choose **Bulk mail** in the selection bar. Pick **All three mails for each company** or a single mail type, review the dates and CC, then choose **One Outlook batch**. The website downloads one script containing a separate personalized message for each selected company; the script asks you to select a sender if Outlook has multiple accounts and shows the total before submission. Run it once to submit the batch.
+
+## Install the reusable Outlook launcher once
+
+Download `MISOutlookBatchLauncher.bas` from the bulk mail window. In **Classic Outlook for Windows**, press **Alt+F11**, choose **File → Import File**, select the `.bas` file, save the Outlook VBA project, and close the editor. Run **RunLatestMISBatch** from **Developer → Macros** or with **Alt+F8**. The macro finds the newest `MIS-Outlook-*.vbs` in your Windows Downloads folder, shows its path for confirmation, and launches it. For each new batch, create and download a fresh script from MIS, then run the saved macro. The macro is installed once; each downloaded script carries that batch's recipients, messages, attachments, and dates.
+
+VBA macros work in **Classic Outlook for Windows**; Microsoft marks them unsupported in New Outlook in its [feature comparison](https://support.microsoft.com/en-us/outlook/getstarted/feature-comparison-between-new-outlook-and-classic-outlook). For installation, see the [Outlook macro instructions](https://support.microsoft.com/en-us/outlook/create-a-macro-in-outlook). If your organisation blocks Outlook macros or script execution, ask IT to approve the workflow rather than weakening the security settings.
+
 ## Send through Classic Outlook
 
-Choose **Classic Outlook script** to download a Windows script for the selected messages. Run it with Classic Outlook installed and configured. If Outlook has one sending account, the script uses it. If Outlook has multiple accounts, it asks for the exact sender email once and uses that account for every message.
+Choose **One Outlook batch** to download a Windows script for the selected messages. Run it with Classic Outlook installed and configured. If Outlook has one sending account, the script uses it. If Outlook has multiple accounts, it asks for the exact sender email once and uses that account for every message.
 
 The script includes O. P. Jain (opjain@infomerics.com) in CC unless the address is already present. It shows a confirmation with the message count before sending. It sends messages in order; messages with a selected date are queued for 10:00 on that date. Keep Outlook open and connected for scheduled messages. The completion dialog reports messages handed to Outlook and any messages that could not be submitted; failed messages are saved as drafts when possible.
 
